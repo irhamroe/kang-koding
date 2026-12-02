@@ -50,7 +50,7 @@ function loadScriptSequential(src: string): Promise<void> {
     }
     const script = document.createElement('script');
     script.src = src;
-    script.async = false;
+    script.async = true;
     script.dataset.kkSrc = src;
     script.onload = () => {
       script.dataset.kkLoaded = 'true';

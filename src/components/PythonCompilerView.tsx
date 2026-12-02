@@ -576,7 +576,7 @@ export default function PythonCompilerView({
       {/* ==================== LEFT CARD: CODE EDITOR ==================== */}
       <section className="flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
         {/* Card Top Window Bar */}
-        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
+        <div className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
           <div className="flex shrink-0 items-center gap-3">
             {/* macOS window dots */}
             <div className="flex items-center gap-1.5" aria-hidden="true">
@@ -688,11 +688,31 @@ export default function PythonCompilerView({
         </div>
 
         {/* Code Editor Bottom Action Bar */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0B1120] px-4 py-2.5">
-          <div className="text-[11px] text-slate-400">
-            <span className="font-mono text-slate-300">{code.split('\n').length} baris</span>
-            <span className="mx-1.5 text-slate-600">·</span>
-            <span>Klik tombol di samping jika pekerjaan sudah siap dikumpulkan</span>
+        <div className="relative z-20 flex shrink-0 items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0B1120] px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            {isActiveExecution ? (
+              <button
+                type="button"
+                onClick={handleCancelInteractive}
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-rose-700"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRunInteractive}
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0284C7]"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                <span>Jalankan</span>
+              </button>
+            )}
+
+            <span className="font-mono text-[11px] text-slate-400">
+              {code.split('\n').length} baris
+            </span>
           </div>
 
           <button
@@ -700,7 +720,7 @@ export default function PythonCompilerView({
             disabled={!code.trim()}
             onClick={handleOpenSubmitModal}
             title="Kirim hasil coding ke guru untuk diperiksa"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Kirim Jawaban</span>
@@ -711,7 +731,7 @@ export default function PythonCompilerView({
       {/* ==================== RIGHT CARD: TERMINAL OUTPUT / VISUALIZE ==================== */}
       <section className="flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
         {/* Card Top Window Bar */}
-        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
+        <div className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-sky-400" aria-hidden="true" />
             <span className="text-xs font-semibold text-slate-200">

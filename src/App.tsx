@@ -196,8 +196,20 @@ export default function App() {
 
     armStudentProtection();
 
+    let lastEscViolationAt = 0;
+
+    const recordExtraViolation = (aktivitas: string, reason: string) => {
+      setStudentViolations((prev) => prev + 1);
+      setStudentLockReason((prev) => prev ?? reason);
+      logStudentViolation(authSession, aktivitas, 'critical', reason);
+    };
+
     const triggerLock = (aktivitas: string, reason: string) => {
-      if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
+      if (!studentArmedRef.current) return;
+      if (studentLockedOverlayRef.current) {
+        recordExtraViolation(aktivitas, reason);
+        return;
+      }
       studentLockedOverlayRef.current = true;
       setStudentViolations((prev) => prev + 1);
       setStudentLockReason(reason);
@@ -208,13 +220,22 @@ export default function App() {
       if (document.hidden) {
         triggerLock(
           'Pindah Tab Browser',
-          'Terdeteksi perpindahan tab atau jendela diminimalkan saat sesi Python Compiler berlangsung.',
+          'Terdeteksi perpindahan tab atau jendela diminimalkan saat sesi atau jendela konfirmasi berlangsung.',
         );
       }
     };
 
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) {
+        const justCountedEsc = Date.now() - lastEscViolationAt <= 600;
+        lastEscViolationAt = Date.now();
+        if (justCountedEsc) {
+          studentLockedOverlayRef.current = true;
+          setStudentLockReason((prev) =>
+            prev ?? 'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
+          );
+          return;
+        }
         triggerLock(
           'Keluar Layar Penuh',
           'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
@@ -223,6 +244,18 @@ export default function App() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (Date.now() - lastEscViolationAt > 600) {
+          lastEscViolationAt = Date.now();
+          recordExtraViolation(
+            'Menekan Tombol ESC',
+            'Terdeteksi penekanan tombol ESC saat sesi atau jendela konfirmasi keluar berlangsung.',
+          );
+        }
+        return;
+      }
+
       const key = e.key.toLowerCase();
       const isBlockedShortcut =
         e.key === 'F12' ||
