@@ -21,7 +21,7 @@ import type {
 
 const MAX_CODE_BYTES = 50_000;
 const MAX_OUTPUT_BYTES = 64_000;
-const EXEC_TIMEOUT_MS = 5_000;
+const EXEC_TIMEOUT_MS = 20_000;
 const COMPILE_TIMEOUT_MS = 8_000;
 
 let cachedPythonBin: string | null = null;
@@ -67,6 +67,9 @@ function resolvePythonExecutable(): string {
     const appData = process.env.APPDATA ?? '';
     const localAppData = process.env.LOCALAPPDATA ?? '';
 
+    // 0. Project-local virtual environment (.venv) with preinstalled libraries
+    candidates.push(path.resolve(process.cwd(), '.venv', 'Scripts', 'python.exe'));
+
     // 1. uv-managed Python installations
     candidates.push(...collectSubdirExecutables(path.join(appData, 'uv', 'python'), 'python.exe'));
     candidates.push(
@@ -90,7 +93,13 @@ function resolvePythonExecutable(): string {
     }
     candidates.push('python', 'python3');
   } else {
-    candidates.push('/usr/bin/python3', '/usr/local/bin/python3', 'python3', 'python');
+    candidates.push(
+      path.resolve(process.cwd(), '.venv', 'bin', 'python'),
+      '/usr/bin/python3',
+      '/usr/local/bin/python3',
+      'python3',
+      'python',
+    );
   }
 
   for (const candidate of candidates) {
@@ -101,6 +110,48 @@ function resolvePythonExecutable(): string {
   }
 
   return process.platform === 'win32' ? 'python' : '/usr/bin/python3';
+}
+
+function buildProcessEnv(
+  command: string,
+  cwd: string,
+  pythonPath?: string,
+): Record<string, string> {
+  const isWin = process.platform === 'win32';
+  const winRoot = process.env.SYSTEMROOT || process.env.WINDIR || 'C:\\Windows';
+  const cmdDir = path.isAbsolute(command) ? path.dirname(command) : '';
+  const mplConfigDir = path.join(os.tmpdir(), 'kk-mplconfig');
+  fsSync.mkdirSync(mplConfigDir, { recursive: true });
+  const env: Record<string, string> = isWin
+    ? {
+        PATH: [cmdDir, path.join(winRoot, 'System32'), winRoot].filter(Boolean).join(path.delimiter),
+        SYSTEMROOT: winRoot,
+        WINDIR: winRoot,
+        TEMP: os.tmpdir(),
+        TMP: os.tmpdir(),
+        USERPROFILE: cwd,
+        HOME: cwd,
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUTF8: '1',
+        MPLBACKEND: 'Agg',
+        MPLCONFIGDIR: mplConfigDir,
+        GRADIO_ANALYTICS_ENABLED: 'False',
+        STREAMLIT_BROWSER_GATHER_USAGE_STATS: 'false',
+      }
+    : {
+        PATH: [cmdDir, '/usr/bin', '/bin', '/usr/local/bin'].filter(Boolean).join(':'),
+        HOME: cwd,
+        PYTHONIOENCODING: 'utf-8',
+        LC_ALL: 'C.UTF-8',
+        MPLBACKEND: 'Agg',
+        MPLCONFIGDIR: mplConfigDir,
+        GRADIO_ANALYTICS_ENABLED: 'False',
+        STREAMLIT_BROWSER_GATHER_USAGE_STATS: 'false',
+      };
+  if (pythonPath) {
+    env.PYTHONPATH = pythonPath;
+  }
+  return env;
 }
 
 function cleanDirPrefix(text: string, dir: string): string {
@@ -125,30 +176,7 @@ function runProcess(
   return new Promise((resolve) => {
     const start = Date.now();
     const timeoutMs = options.timeoutMs ?? EXEC_TIMEOUT_MS;
-    const isWin = process.platform === 'win32';
-    const winRoot = process.env.SYSTEMROOT || process.env.WINDIR || 'C:\\Windows';
-    const cmdDir = path.isAbsolute(command) ? path.dirname(command) : '';
-    const env: Record<string, string> = isWin
-      ? {
-          PATH: [cmdDir, path.join(winRoot, 'System32'), winRoot].filter(Boolean).join(path.delimiter),
-          SYSTEMROOT: winRoot,
-          WINDIR: winRoot,
-          TEMP: os.tmpdir(),
-          TMP: os.tmpdir(),
-          USERPROFILE: options.cwd,
-          HOME: options.cwd,
-          PYTHONIOENCODING: 'utf-8',
-          PYTHONUTF8: '1',
-        }
-      : {
-          PATH: '/usr/bin:/bin:/usr/local/bin',
-          HOME: options.cwd,
-          PYTHONIOENCODING: 'utf-8',
-          LC_ALL: 'C.UTF-8',
-        };
-    if (options.pythonPath) {
-      env.PYTHONPATH = options.pythonPath;
-    }
+    const env = buildProcessEnv(command, options.cwd, options.pythonPath);
     const child = spawn(command, args, {
       cwd: options.cwd,
       shell: false,
@@ -551,7 +579,7 @@ export async function runCode(
       const pyFile = path.join(dir, 'main.py');
       await fs.writeFile(pyFile, code, 'utf-8');
       command = resolvePythonExecutable();
-      args = ['-s', '-B', pyFile];
+      args = ['-B', pyFile];
       pythonPath = libsDir;
     } else {
       const cppFile = path.join(dir, 'main.cpp');
@@ -630,7 +658,7 @@ export async function runCode(
       success: !exec.timedOut && exec.exitCode === 0,
       stdout: exec.stdout,
       stderr: exec.timedOut
-        ? 'Eksekusi dihentikan karena melebihi batas waktu 5 detik (kemungkinan infinite loop).'
+        ? 'Eksekusi dihentikan karena melebihi batas waktu 20 detik (kemungkinan infinite loop).'
         : cleanStderr,
       executionTimeMs: exec.durationMs,
       exitCode: exec.exitCode,
@@ -1155,7 +1183,7 @@ interface InteractiveSession {
   cleanupTimer: NodeJS.Timeout | null;
 }
 
-const INTERACTIVE_COMPUTE_TIMEOUT_MS = 8_000;
+const INTERACTIVE_COMPUTE_TIMEOUT_MS = 25_000;
 const INTERACTIVE_INPUT_IDLE_TIMEOUT_MS = 300_000;
 const INTERACTIVE_MARKER_PREFIX = '\x00__KK_INPUT_REQ__:';
 const interactiveSessions = new Map<string, InteractiveSession>();
@@ -1219,7 +1247,7 @@ function armInteractiveComputeTimer(session: InteractiveSession): void {
     if (session.finished || session.waitingForInput) return;
     emitInteractiveEvent(session, {
       type: 'stderr',
-      text: '\n[Eksekusi dihentikan karena melebihi batas waktu 8 detik tanpa input]\n',
+      text: '\n[Eksekusi dihentikan karena melebihi batas waktu 25 detik tanpa input]\n',
     });
     finishInteractiveSession(session, false, null, true, false);
     try {
@@ -1364,31 +1392,9 @@ export async function startInteractivePythonSession(
   await fs.writeFile(runnerFile, PYTHON_INTERACTIVE_RUNNER, 'utf-8');
 
   const pythonBin = resolvePythonExecutable();
-  const isWin = process.platform === 'win32';
-  const winRoot = process.env.SYSTEMROOT || process.env.WINDIR || 'C:\\Windows';
-  const cmdDir = path.isAbsolute(pythonBin) ? path.dirname(pythonBin) : '';
-  const env: Record<string, string> = isWin
-    ? {
-        PATH: [cmdDir, path.join(winRoot, 'System32'), winRoot].filter(Boolean).join(path.delimiter),
-        SYSTEMROOT: winRoot,
-        WINDIR: winRoot,
-        TEMP: os.tmpdir(),
-        TMP: os.tmpdir(),
-        USERPROFILE: dir,
-        HOME: dir,
-        PYTHONIOENCODING: 'utf-8',
-        PYTHONUTF8: '1',
-        PYTHONPATH: libsDir,
-      }
-    : {
-        PATH: '/usr/bin:/bin:/usr/local/bin',
-        HOME: dir,
-        PYTHONIOENCODING: 'utf-8',
-        LC_ALL: 'C.UTF-8',
-        PYTHONPATH: libsDir,
-      };
+  const env = buildProcessEnv(pythonBin, dir, libsDir);
 
-  const child = spawn(pythonBin, ['-u', '-s', '-B', runnerFile, pyFile], {
+  const child = spawn(pythonBin, ['-u', '-B', runnerFile, pyFile], {
     cwd: dir,
     shell: false,
     windowsHide: true,

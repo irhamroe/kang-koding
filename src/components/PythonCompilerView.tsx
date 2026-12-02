@@ -570,6 +570,7 @@ export default function PythonCompilerView({
   }, [prevStep]);
 
   const isActiveExecution = status === 'running' || status === 'waiting_input';
+  const isAdminUser = authSession?.role === 'admin';
 
   return (
     <div className="flex h-[calc(100vh-64px)] w-full flex-col gap-4 bg-[#0B1120] p-3 text-slate-100 lg:flex-row lg:p-4">
@@ -715,16 +716,18 @@ export default function PythonCompilerView({
             </span>
           </div>
 
-          <button
-            type="button"
-            disabled={!code.trim()}
-            onClick={handleOpenSubmitModal}
-            title="Kirim hasil coding ke guru untuk diperiksa"
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Kirim Jawaban</span>
-          </button>
+          {!isAdminUser && (
+            <button
+              type="button"
+              disabled={!code.trim()}
+              onClick={handleOpenSubmitModal}
+              title="Kirim hasil coding ke guru untuk diperiksa"
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kirim Jawaban</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -1013,13 +1016,13 @@ export default function PythonCompilerView({
             Kang Koding Online Compiler · CPython 3.12
           </p>
           <p className="mt-0.5 text-slate-400">
-            Mendukung penuh: def, class, dict, set, try/except, math, random, dll.
+            Mendukung penuh: def, class, pandas, numpy, matplotlib, streamlit, gradio, math, random, dll.
           </p>
         </footer>
       </section>
 
       {/* ==================== MODAL KIRIM JAWABAN KE GURU ==================== */}
-      {showSubmitModal && (
+      {!isAdminUser && showSubmitModal && (
         <div
           role="dialog"
           aria-modal="true"
