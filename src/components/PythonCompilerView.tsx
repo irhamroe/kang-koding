@@ -498,11 +498,11 @@ export default function PythonCompilerView({
           pelanggaran: violations,
         }),
       });
-      const data = await resp.json();
+      const data = (await resp.json().catch(() => ({}))) as { error?: string };
       if (!resp.ok) {
         setSubmitFeedback({
           type: 'error',
-          text: data.error || 'Gagal mengirim jawaban ke guru.',
+          text: data.error || `Gagal mengirim jawaban ke guru (HTTP ${resp.status}).`,
         });
         return;
       }
@@ -639,17 +639,6 @@ export default function PythonCompilerView({
                 <span>Jalankan</span>
               </button>
             )}
-
-            <button
-              type="button"
-              disabled={!code.trim()}
-              onClick={handleOpenSubmitModal}
-              title="Kirim hasil coding ke guru untuk diperiksa"
-              className="inline-flex h-7 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40"
-            >
-              <Send className="h-3 w-3" aria-hidden="true" />
-              <span>Kirim Jawaban</span>
-            </button>
           </div>
         </div>
 
@@ -666,6 +655,26 @@ export default function PythonCompilerView({
             onChange={setCode}
             onToggleBreakpoint={handleToggleBreakpoint}
           />
+        </div>
+
+        {/* Code Editor Bottom Action Bar */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-800/80 bg-[#0B1120] px-4 py-2.5">
+          <div className="text-[11px] text-slate-400">
+            <span className="font-mono text-slate-300">{code.split('\n').length} baris</span>
+            <span className="mx-1.5 text-slate-600">·</span>
+            <span>Klik tombol di samping jika pekerjaan sudah siap dikumpulkan</span>
+          </div>
+
+          <button
+            type="button"
+            disabled={!code.trim()}
+            onClick={handleOpenSubmitModal}
+            title="Kirim hasil coding ke guru untuk diperiksa"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Kirim Jawaban</span>
+          </button>
         </div>
       </section>
 
@@ -997,6 +1006,7 @@ export default function PythonCompilerView({
                   id="submit-answer-judul"
                   type="text"
                   required
+                  autoComplete="off"
                   maxLength={120}
                   value={submitTitle}
                   onChange={(e) => setSubmitTitle(e.target.value)}

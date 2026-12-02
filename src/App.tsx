@@ -164,6 +164,8 @@ export default function App() {
 
     armStudentProtection();
 
+    let blurTimer: number | null = null;
+
     const triggerLock = (aktivitas: string, reason: string) => {
       if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
       studentLockedOverlayRef.current = true;
@@ -175,6 +177,10 @@ export default function App() {
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        if (blurTimer !== null) {
+          window.clearTimeout(blurTimer);
+          blurTimer = null;
+        }
         triggerLock(
           'Pindah Tab Browser',
           'Terdeteksi perpindahan tab atau jendela diminimalkan saat sesi Python Compiler berlangsung.',
@@ -183,14 +189,34 @@ export default function App() {
     };
 
     const handleWindowBlur = () => {
-      triggerLock(
-        'Kehilangan Fokus Jendela',
-        'Fokus berpindah ke aplikasi atau jendela lain di luar Python Compiler.',
-      );
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+      }
+      // Verify focus actually left the browser window (avoid false positives from modal/input/UI clicks)
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        if (!document.hasFocus() && !document.hidden) {
+          triggerLock(
+            'Kehilangan Fokus Jendela',
+            'Fokus berpindah ke aplikasi atau jendela lain di luar Python Compiler.',
+          );
+        }
+      }, 350);
+    };
+
+    const handleWindowFocus = () => {
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+        blurTimer = null;
+      }
     };
 
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) {
+        if (blurTimer !== null) {
+          window.clearTimeout(blurTimer);
+          blurTimer = null;
+        }
         triggerLock(
           'Keluar Layar Penuh',
           'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
@@ -228,6 +254,7 @@ export default function App() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown, true);
     document.addEventListener('contextmenu', handleContextMenu);
@@ -237,9 +264,13 @@ export default function App() {
       if (armTimerRef.current !== null) {
         window.clearTimeout(armTimerRef.current);
       }
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+      }
       studentArmedRef.current = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('contextmenu', handleContextMenu);
