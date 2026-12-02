@@ -165,6 +165,7 @@ export default function App() {
     armStudentProtection();
 
     let blurTimer: number | null = null;
+    let lastInAppPointerAt = 0;
 
     const triggerLock = (aktivitas: string, reason: string) => {
       if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
@@ -173,6 +174,10 @@ export default function App() {
       setStudentResetKey((prev) => prev + 1);
       setStudentLockReason(`${reason} Isi kode pada compiler telah dikosongkan otomatis.`);
       logStudentViolation(authSession, aktivitas, 'critical', reason);
+    };
+
+    const handleInAppPointer = () => {
+      lastInAppPointerAt = Date.now();
     };
 
     const handleVisibilityChange = () => {
@@ -192,16 +197,18 @@ export default function App() {
       if (blurTimer !== null) {
         window.clearTimeout(blurTimer);
       }
-      // Verify focus actually left the browser window (avoid false positives from modal/input/UI clicks)
+      // Verify focus actually left the browser window and wasn't caused by an immediate in-app click/UI shift
       blurTimer = window.setTimeout(() => {
         blurTimer = null;
-        if (!document.hasFocus() && !document.hidden) {
+        const recentlyClickedInFullscreen =
+          Boolean(document.fullscreenElement) && Date.now() - lastInAppPointerAt < 1800;
+        if (!document.hasFocus() && !document.hidden && !recentlyClickedInFullscreen) {
           triggerLock(
             'Kehilangan Fokus Jendela',
             'Fokus berpindah ke aplikasi atau jendela lain di luar Python Compiler.',
           );
         }
-      }, 350);
+      }, 500);
     };
 
     const handleWindowFocus = () => {
@@ -252,6 +259,7 @@ export default function App() {
       e.returnValue = '';
     };
 
+    window.addEventListener('pointerdown', handleInAppPointer, true);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('focus', handleWindowFocus);
@@ -268,6 +276,7 @@ export default function App() {
         window.clearTimeout(blurTimer);
       }
       studentArmedRef.current = false;
+      window.removeEventListener('pointerdown', handleInAppPointer, true);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('focus', handleWindowFocus);

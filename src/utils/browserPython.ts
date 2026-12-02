@@ -223,6 +223,10 @@ json.dumps({"language": "python", "valid": _valid, "diagnostics": _diags, "metri
 `;
 
 let sharedWorker: Worker | null = null;
+let mainPyodidePromise: Promise<{
+  globals: { set: (k: string, v: unknown) => void };
+  runPythonAsync: (s: string) => Promise<unknown>;
+}> | null = null;
 let jobSeq = 1;
 
 function getWorker(): Worker {
@@ -248,69 +252,136 @@ export function startBrowserPythonInteractive(
   const id = jobSeq++;
   const hasSab = typeof SharedArrayBuffer !== 'undefined';
 
-  // Fallback for browsers without SharedArrayBuffer: prompt via window.prompt
+  // Fallback for browsers without SharedArrayBuffer: replay-based async input via terminal UI (never uses window.prompt)
   if (!hasSab) {
     let cancelled = false;
-    const worker = getWorker();
-    worker.terminate();
-    sharedWorker = null;
+    const collectedInputs: string[] = [];
+    const totalStartAt = Date.now();
 
-    (async () => {
-      const startedAt = Date.now();
+    const ensureMainPyodide = async () => {
+      if (!mainPyodidePromise) {
+        mainPyodidePromise = (async () => {
+          if (!(window as unknown as { loadPyodide?: unknown }).loadPyodide) {
+            await new Promise<void>((resolve, reject) => {
+              const script = document.createElement('script');
+              script.src = `${PYODIDE_CDN}pyodide.js`;
+              script.onload = () => resolve();
+              script.onerror = () => reject(new Error('Gagal memuat Pyodide runtime.'));
+              document.head.appendChild(script);
+            });
+          }
+          const win = window as unknown as {
+            loadPyodide: (opts: { indexURL: string }) => Promise<{
+              globals: { set: (k: string, v: unknown) => void };
+              runPythonAsync: (s: string) => Promise<unknown>;
+            }>;
+          };
+          return win.loadPyodide({ indexURL: PYODIDE_CDN });
+        })();
+      }
+      return mainPyodidePromise;
+    };
+
+    const runPass = async () => {
+      if (cancelled) return;
+      let waitingForInput = false;
       try {
-        if (!(window as unknown as { loadPyodide?: unknown }).loadPyodide) {
-          await new Promise<void>((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = `${PYODIDE_CDN}pyodide.js`;
-            script.onload = () => resolve();
-            script.onerror = () => reject(new Error('Gagal memuat Pyodide runtime.'));
-            document.head.appendChild(script);
-          });
-        }
-        const win = window as unknown as {
-          loadPyodide: (opts: { indexURL: string }) => Promise<{
-            globals: { set: (k: string, v: unknown) => void };
-            runPythonAsync: (s: string) => Promise<unknown>;
-          }>;
-        };
-        const pyodide = await win.loadPyodide({ indexURL: PYODIDE_CDN });
+        const pyodide = await ensureMainPyodide();
         if (cancelled) return;
-        pyodide.globals.set('__kk_out', (s: string) => callbacks.onStdout(s));
-        pyodide.globals.set('__kk_err', (s: string) => callbacks.onStderr(s));
-        pyodide.globals.set('__kk_prompt', (p: string) => {
-          const ans = window.prompt(p || 'Masukkan input:') ?? '';
-          callbacks.onStdout(`${p}${ans}\n`);
-          return ans;
+
+        let consumedCount = 0;
+        const targetInputs = collectedInputs.length;
+
+        pyodide.globals.set('__kk_out', (s: string) => {
+          if (consumedCount >= targetInputs) {
+            callbacks.onStdout(s);
+          }
+        });
+        pyodide.globals.set('__kk_err', (s: string) => {
+          if (consumedCount >= targetInputs) {
+            callbacks.onStderr(s);
+          }
+        });
+        pyodide.globals.set('__kk_next_input', (p: string) => {
+          if (consumedCount < collectedInputs.length) {
+            const val = collectedInputs[consumedCount];
+            consumedCount += 1;
+            return val;
+          }
+          waitingForInput = true;
+          callbacks.onInputRequest(p || '');
+          return '__KK_NEED_INPUT_SENTINEL__';
         });
         pyodide.globals.set('__kk_source', code);
+
         await pyodide.runPythonAsync(`
 import builtins, sys, traceback
+
+class _KKNeedInput(BaseException):
+    pass
+
 class _S:
-    def __init__(self, f): self.f = f
+    def __init__(self, f):
+        self.f = f
     def write(self, s):
-        if s: self.f(s)
-    def flush(self): pass
+        if s:
+            self.f(s)
+    def flush(self):
+        pass
+
+def _kk_input_replay(p=""):
+    res = __kk_next_input(str(p))
+    if res == "__KK_NEED_INPUT_SENTINEL__":
+        raise _KKNeedInput()
+    return res
+
+_old_out, _old_err = sys.stdout, sys.stderr
+_old_input = builtins.input
 sys.stdout = _S(__kk_out)
 sys.stderr = _S(__kk_err)
-builtins.input = lambda p="": __kk_prompt(str(p))
+builtins.input = _kk_input_replay
 try:
     exec(compile(__kk_source, "main.py", "exec"), {"__name__": "__main__", "__file__": "main.py", "__builtins__": builtins})
+except _KKNeedInput:
+    pass
 except Exception:
     traceback.print_exc()
     raise SystemExit(1)
+finally:
+    sys.stdout, sys.stderr = _old_out, _old_err
+    builtins.input = _old_input
 `);
-        callbacks.onDone({ success: true, executionTimeMs: Date.now() - startedAt });
+
+        if (cancelled) {
+          callbacks.onDone({
+            success: false,
+            executionTimeMs: Date.now() - totalStartAt,
+            stopped: true,
+          });
+          return;
+        }
+        if (!waitingForInput) {
+          callbacks.onDone({ success: true, executionTimeMs: Date.now() - totalStartAt });
+        }
       } catch {
-        callbacks.onDone({
-          success: false,
-          executionTimeMs: Date.now() - startedAt,
-          stopped: cancelled,
-        });
+        if (!waitingForInput) {
+          callbacks.onDone({
+            success: false,
+            executionTimeMs: Date.now() - totalStartAt,
+            stopped: cancelled,
+          });
+        }
       }
-    })();
+    };
+
+    void runPass();
 
     return {
-      submitInput: () => {},
+      submitInput: (value: string) => {
+        if (cancelled) return;
+        collectedInputs.push(value);
+        void runPass();
+      },
       stop: () => {
         cancelled = true;
       },
