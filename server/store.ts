@@ -6,6 +6,21 @@ import {
   DEFAULT_EXAM_SETTINGS,
   DEFAULT_LEARNING_MODULES,
 } from './defaultCurriculum.ts';
+import {
+  clearLogsInFirestore,
+  deleteExamPackageFromFirestore,
+  deleteLearningModuleFromFirestore,
+  deleteStudentFromFirestore,
+  getFirebaseStatus,
+  initializeFirebaseStore,
+  syncExamPackageToFirestore,
+  syncExamSettingsToFirestore,
+  syncLearningModuleToFirestore,
+  syncLogToFirestore,
+  syncStudentsBatchToFirestore,
+  syncStudentToFirestore,
+  syncTeacherAuthToFirestore,
+} from './firebase.ts';
 import type {
   ActivityLogEntry,
   ExamPackage,
@@ -211,6 +226,29 @@ function persistStore(data: StoreData): void {
   }
 }
 
+export async function initStore(): Promise<{
+  mode: 'realtime-database' | 'firestore' | 'local-json';
+  projectId?: string;
+  databaseUrl?: string;
+  error?: string;
+}> {
+  const localSeed = ensureStoreLoaded();
+  const firebaseData = await initializeFirebaseStore(localSeed);
+  if (firebaseData) {
+    cache = firebaseData;
+  }
+  return getFirebaseStatus();
+}
+
+export function getStoreInfo(): {
+  mode: 'realtime-database' | 'firestore' | 'local-json';
+  projectId?: string;
+  databaseUrl?: string;
+  error?: string;
+} {
+  return getFirebaseStatus();
+}
+
 export function getAuthStatus(): { isConfigured: boolean; isEnvManaged: boolean } {
   const envPass = process.env.TEACHER_PASSCODE?.trim();
   if (envPass && envPass.length > 0) {
@@ -243,6 +281,7 @@ export function setupInitialTeacherPasscode(passcode: string): { ok: boolean; er
     createdAt: new Date().toISOString(),
   };
   persistStore(store);
+  syncTeacherAuthToFirestore(store.teacherAuth);
   return { ok: true };
 }
 
@@ -272,6 +311,7 @@ export function changeTeacherPasscode(
     createdAt: new Date().toISOString(),
   };
   persistStore(store);
+  syncTeacherAuthToFirestore(store.teacherAuth);
   return { ok: true };
 }
 
@@ -438,6 +478,7 @@ export function upsertStudent(input: {
     };
     store.students[existingIndex] = updated;
     persistStore(store);
+    syncStudentToFirestore(updated);
     return updated;
   }
 
@@ -452,6 +493,7 @@ export function upsertStudent(input: {
   };
   store.students.push(created);
   persistStore(store);
+  syncStudentToFirestore(created);
   return created;
 }
 
@@ -468,6 +510,7 @@ export function bulkUpsertStudents(
   const store = ensureStoreLoaded();
   let inserted = 0;
   let updated = 0;
+  const touched: StudentRecord[] = [];
 
   for (const row of rows) {
     const cleanNis = row.nis.trim().slice(0, 32);
@@ -487,9 +530,10 @@ export function bulkUpsertStudents(
         nilai: row.nilai !== undefined ? row.nilai : store.students[idx].nilai,
         status: row.status ?? store.students[idx].status,
       };
+      touched.push(store.students[idx]);
       updated++;
     } else {
-      store.students.push({
+      const created: StudentRecord = {
         nis: cleanNis,
         nama: cleanNama,
         kelas: cleanKelas,
@@ -497,12 +541,15 @@ export function bulkUpsertStudents(
         nilai: row.nilai !== undefined ? row.nilai : null,
         pelanggaran: 0,
         status: row.status ?? 'Belum Ujian',
-      });
+      };
+      store.students.push(created);
+      touched.push(created);
       inserted++;
     }
   }
 
   persistStore(store);
+  syncStudentsBatchToFirestore(touched);
   return { inserted, updated, total: store.students.length };
 }
 
@@ -536,6 +583,7 @@ export function updateStudentExamResult(params: {
     };
     store.students[idx] = updated;
     persistStore(store);
+    syncStudentToFirestore(updated);
     return updated;
   }
 
@@ -553,6 +601,7 @@ export function updateStudentExamResult(params: {
   };
   store.students.push(created);
   persistStore(store);
+  syncStudentToFirestore(created);
   return created;
 }
 
@@ -564,6 +613,7 @@ export function deleteStudentByNis(nis: string): boolean {
   );
   if (store.students.length !== before) {
     persistStore(store);
+    deleteStudentFromFirestore(nis);
     return true;
   }
   return false;
@@ -585,6 +635,7 @@ export function resetAllStudentExamSessions(): number {
     };
   });
   persistStore(store);
+  syncStudentsBatchToFirestore(store.students);
   return count;
 }
 
@@ -607,6 +658,7 @@ export function upsertExamPackage(pkg: ExamPackage): ExamPackage {
     store.examPackages.unshift(pkg);
   }
   persistStore(store);
+  syncExamPackageToFirestore(pkg);
   return pkg;
 }
 
@@ -616,6 +668,7 @@ export function deleteExamPackage(id: string): boolean {
   store.examPackages = store.examPackages.filter((p) => p.id !== id);
   if (store.examPackages.length !== before) {
     persistStore(store);
+    deleteExamPackageFromFirestore(id);
     return true;
   }
   return false;
@@ -635,6 +688,7 @@ export function upsertLearningModule(mod: LearningModule): LearningModule {
     store.learningModules.push(mod);
   }
   persistStore(store);
+  syncLearningModuleToFirestore(mod);
   return mod;
 }
 
@@ -644,6 +698,7 @@ export function deleteLearningModule(id: string): boolean {
   store.learningModules = store.learningModules.filter((m) => m.id !== id);
   if (store.learningModules.length !== before) {
     persistStore(store);
+    deleteLearningModuleFromFirestore(id);
     return true;
   }
   return false;
@@ -687,6 +742,7 @@ export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings
         : store.examSettings.allowDebugInExam,
   };
   persistStore(store);
+  syncExamSettingsToFirestore(store.examSettings);
   return store.examSettings;
 }
 
@@ -719,6 +775,7 @@ export function appendActivityLog(entry: {
     store.logs = store.logs.slice(0, 500);
   }
   persistStore(store);
+  syncLogToFirestore(created);
   return created;
 }
 
@@ -726,4 +783,5 @@ export function clearActivityLogs(): void {
   const store = ensureStoreLoaded();
   store.logs = [];
   persistStore(store);
+  clearLogsInFirestore();
 }

@@ -33,6 +33,8 @@ import {
   findStudentByNis,
   getAuthStatus,
   getExamSettings,
+  getStoreInfo,
+  initStore,
   issueStudentToken,
   issueTeacherToken,
   listActivityLogs,
@@ -110,8 +112,21 @@ function sanitizeStringArray(raw: unknown, maxItems = 15, maxLen = 240): string[
 }
 
 async function startServer() {
+  const dbInfo = await initStore();
+  console.log(
+    dbInfo.mode === 'realtime-database'
+      ? `[Database] Terhubung ke Firebase Realtime Database (${dbInfo.databaseUrl})`
+      : dbInfo.mode === 'firestore'
+        ? `[Database] Terhubung ke Cloud Firestore (project: ${dbInfo.projectId})`
+        : `[Database] Menggunakan fallback JSON lokal (${dbInfo.error ?? 'konfigurasi Firebase belum diisi'})`,
+  );
+
   const app = express();
   app.use(express.json({ limit: '6mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, database: getStoreInfo() });
+  });
 
   // --- Public App Config & Library Catalog ---
   app.get('/api/public/config', (_req, res) => {
@@ -491,6 +506,7 @@ async function startServer() {
       examPackages: listExamPackages(false),
       learningModules: listLearningModules(),
       examSettings: getExamSettings(),
+      database: getStoreInfo(),
     });
   });
 
