@@ -11,6 +11,7 @@ interface InteractiveCallbacks {
   onStdout: (text: string) => void;
   onStderr: (text: string) => void;
   onInputRequest: (prompt: string) => void;
+  onStatus?: (message: string) => void;
   onDone: (result: { success: boolean; executionTimeMs: number; stopped?: boolean }) => void;
 }
 
@@ -92,10 +93,148 @@ function readSkulptFile(Sk: SkGlobal, filename: string): string {
   return files[filename];
 }
 
+const SKULPT_SAFE_MODULES = new Set([
+  'math',
+  'random',
+  'time',
+  'turtle',
+  'string',
+  're',
+  'operator',
+  'functools',
+  'copy',
+  'bisect',
+  'heapq',
+  'abc',
+]);
+
+function requiresPyodideRuntime(code: string): boolean {
+  const importRegex = /^\s*(?:import|from)\s+([a-zA-Z_][a-zA-Z0-9_]*)/gm;
+  let match: RegExpExecArray | null;
+  while ((match = importRegex.exec(code)) !== null) {
+    const topMod = match[1];
+    if (!SKULPT_SAFE_MODULES.has(topMod)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function startPyodideInteractive(
+  code: string,
+  callbacks: InteractiveCallbacks,
+): BrowserPythonController {
+  const id = jobSeq++;
+  let cancelled = false;
+  let worker: Worker;
+
+  try {
+    worker = getPyodideWorker();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal memuat runtime Python (Pyodide).';
+    queueMicrotask(() => {
+      callbacks.onStderr(`${msg}\n`);
+      callbacks.onDone({ success: false, executionTimeMs: 0 });
+    });
+    return { submitInput: () => {}, stop: () => {} };
+  }
+
+  const hasSab = typeof SharedArrayBuffer !== 'undefined';
+  const ctrlSab = hasSab ? new SharedArrayBuffer(8) : null;
+  const dataSab = hasSab ? new SharedArrayBuffer(4096) : null;
+  const ctrl = ctrlSab ? new Int32Array(ctrlSab) : null;
+  const dataBytes = dataSab ? new Uint8Array(dataSab) : null;
+
+  const cleanup = () => {
+    worker.removeEventListener('message', handleMessage);
+    worker.removeEventListener('error', handleError);
+  };
+
+  const handleMessage = (e: MessageEvent) => {
+    const msg = e.data as {
+      id: number;
+      type: string;
+      text?: string;
+      prompt?: string;
+      success?: boolean;
+      executionTimeMs?: number;
+      stopped?: boolean;
+    };
+    if (msg.id !== id) return;
+
+    if (msg.type === 'status' && msg.text) {
+      callbacks.onStatus?.(msg.text);
+    } else if (msg.type === 'stdout' && msg.text) {
+      callbacks.onStdout(msg.text);
+    } else if (msg.type === 'stderr' && msg.text) {
+      callbacks.onStderr(msg.text);
+    } else if (msg.type === 'input') {
+      callbacks.onInputRequest(msg.prompt ?? '');
+    } else if (msg.type === 'init_error') {
+      cleanup();
+      callbacks.onStderr(
+        `${msg.text || 'Gagal menginisialisasi runtime Pyodide.'}\n`,
+      );
+      callbacks.onDone({ success: false, executionTimeMs: 0 });
+    } else if (msg.type === 'done') {
+      cleanup();
+      callbacks.onDone({
+        success: Boolean(msg.success),
+        executionTimeMs: msg.executionTimeMs ?? 0,
+        stopped: Boolean(msg.stopped),
+      });
+    }
+  };
+
+  const handleError = () => {
+    cleanup();
+    if (sharedPyodideWorker) {
+      sharedPyodideWorker.terminate();
+      sharedPyodideWorker = null;
+    }
+    callbacks.onStderr('Runtime Python (Pyodide) mengalami kesalahan tak terduga.\n');
+    callbacks.onDone({ success: false, executionTimeMs: 0 });
+  };
+
+  worker.addEventListener('message', handleMessage);
+  worker.addEventListener('error', handleError);
+  worker.postMessage({ id, mode: 'run', code, ctrlSab, dataSab });
+
+  return {
+    submitInput: (value: string) => {
+      if (!ctrl || !dataBytes || cancelled) return;
+      const encoded = new TextEncoder().encode(value);
+      const len = Math.min(encoded.length, dataBytes.length);
+      dataBytes.set(encoded.subarray(0, len), 0);
+      Atomics.store(ctrl, 1, len);
+      Atomics.store(ctrl, 0, 1);
+      Atomics.notify(ctrl, 0, 1);
+    },
+    stop: () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (ctrl) {
+        Atomics.store(ctrl, 0, 2);
+        Atomics.notify(ctrl, 0, 1);
+      }
+      cleanup();
+      if (sharedPyodideWorker) {
+        sharedPyodideWorker.terminate();
+        sharedPyodideWorker = null;
+      }
+      callbacks.onDone({ success: false, executionTimeMs: 0, stopped: true });
+    },
+  };
+}
+
 export function startBrowserPythonInteractive(
   code: string,
   callbacks: InteractiveCallbacks,
 ): BrowserPythonController {
+  if (requiresPyodideRuntime(code)) {
+    return startPyodideInteractive(code, callbacks);
+  }
+
   let cancelled = false;
   let pendingResolve: ((val: string) => void) | null = null;
   let pendingReject: ((err: Error) => void) | null = null;

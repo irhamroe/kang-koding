@@ -61,6 +61,7 @@ export default function PythonCompilerView({
 
   // Interactive terminal state
   const [status, setStatus] = useState<TerminalStatus>('idle');
+  const [statusDetail, setStatusDetail] = useState<string>('');
   const [outputSegments, setOutputSegments] = useState<OutputSegment[]>([]);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState<string>('');
@@ -192,6 +193,7 @@ export default function PythonCompilerView({
   const runInBrowserPython = useCallback(
     (source: string) => {
       browserRunnerRef.current = startBrowserPythonInteractive(source, {
+        onStatus: (msg) => setStatusDetail(msg),
         onStdout: (text) => appendSegment('stdout', text),
         onStderr: (text) => appendSegment('stderr', text),
         onInputRequest: (prompt) => {
@@ -201,6 +203,7 @@ export default function PythonCompilerView({
         },
         onDone: (res) => {
           browserRunnerRef.current = null;
+          setStatusDetail('');
           setPendingPrompt(null);
           setElapsedMs(res.executionTimeMs);
           if (res.stopped) {
@@ -222,6 +225,7 @@ export default function PythonCompilerView({
     setOutputSegments([]);
     setPendingPrompt(null);
     setInputValue('');
+    setStatusDetail('');
 
     if (!code.trim()) {
       appendSegment('stderr', 'Tulis kode Python terlebih dahulu sebelum menekan Jalankan.\n');
@@ -809,9 +813,10 @@ export default function PythonCompilerView({
                 {status === 'waiting_input'
                   ? 'Menunggu Input Pengguna (input()):'
                   : status === 'running'
-                    ? outputSegments.length === 0
-                      ? 'Menjalankan program (menyiapkan Python 3.12...)'
-                      : 'Menjalankan program...'
+                    ? statusDetail ||
+                      (outputSegments.length === 0
+                        ? 'Menjalankan program (menyiapkan Python 3.12...)'
+                        : 'Menjalankan program...')
                     : status === 'success'
                       ? 'Eksekusi selesai'
                       : status === 'error'
@@ -832,7 +837,9 @@ export default function PythonCompilerView({
             {status === 'running' && outputSegments.length === 0 && (
               <div className="flex items-center gap-2 text-xs text-sky-300/90">
                 <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
-                <span>Menyiapkan runtime &amp; mengeksekusi kode Python...</span>
+                <span>
+                  {statusDetail || 'Menyiapkan runtime & mengeksekusi kode Python...'}
+                </span>
               </div>
             )}
 
