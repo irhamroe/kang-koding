@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -9,12 +11,13 @@ import {
   FileCode2,
   Play,
   RotateCcw,
+  Send,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
-import type { AnalysisResult, DebugResult, DebugStep } from '../types';
+import type { AnalysisResult, AuthSession, DebugResult, DebugStep } from '../types';
 import {
   analyzeBrowserPython,
   debugBrowserPython,
@@ -32,12 +35,29 @@ interface OutputSegment {
   text: string;
 }
 
+interface PythonCompilerViewProps {
+  authSession?: AuthSession;
+  violations?: number;
+}
+
 const DEFAULT_PYTHON_CODE = '';
 
-export default function PythonCompilerView() {
+export default function PythonCompilerView({
+  authSession,
+  violations = 0,
+}: PythonCompilerViewProps) {
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
   const [copied, setCopied] = useState<boolean>(false);
+
+  // Kirim Jawaban modal state
+  const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
+  const [submitTitle, setSubmitTitle] = useState<string>('Praktik Python');
+  const [isSendingAnswer, setIsSendingAnswer] = useState<boolean>(false);
+  const [submitFeedback, setSubmitFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Interactive terminal state
   const [status, setStatus] = useState<TerminalStatus>('idle');
@@ -437,6 +457,70 @@ export default function PythonCompilerView() {
     );
   };
 
+  const handleOpenSubmitModal = () => {
+    setSubmitFeedback(null);
+    setShowSubmitModal(true);
+  };
+
+  const handleConfirmSubmitAnswer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!code.trim()) {
+      setSubmitFeedback({
+        type: 'error',
+        text: 'Kode program masih kosong. Tulis kode terlebih dahulu.',
+      });
+      return;
+    }
+
+    setIsSendingAnswer(true);
+    setSubmitFeedback(null);
+    const hasSyntaxError = Boolean(analysis && !analysis.valid);
+    const execStatus: 'Sukses' | 'Error' | 'Belum Dijalankan' =
+      status === 'error' || hasSyntaxError
+        ? 'Error'
+        : status === 'success'
+          ? 'Sukses'
+          : 'Belum Dijalankan';
+    const combinedOutput = outputSegments.map((s) => s.text).join('');
+
+    try {
+      const resp = await fetch('/api/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nis: authSession?.nis || (authSession?.role === 'admin' ? 'ADMIN' : 'SISWA'),
+          nama: authSession?.nama || 'Siswa',
+          kelas: authSession?.kelas || (authSession?.role === 'admin' ? 'Pengajar' : '-'),
+          judul: submitTitle.trim() || 'Praktik Python',
+          code,
+          output: combinedOutput,
+          status: execStatus,
+          pelanggaran: violations,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setSubmitFeedback({
+          type: 'error',
+          text: data.error || 'Gagal mengirim jawaban ke guru.',
+        });
+        return;
+      }
+
+      setSubmitFeedback({
+        type: 'success',
+        text: 'Jawaban berhasil dikirim ke guru untuk diperiksa!',
+      });
+    } catch {
+      setSubmitFeedback({
+        type: 'error',
+        text: 'Tidak dapat terhubung ke server saat mengirim jawaban.',
+      });
+    } finally {
+      setIsSendingAnswer(false);
+    }
+  };
+
   const currentStep: DebugStep | null =
     debugResult && debugStepIdx >= 0 && debugStepIdx < debugResult.steps.length
       ? debugResult.steps[debugStepIdx]
@@ -555,6 +639,17 @@ export default function PythonCompilerView() {
                 <span>Jalankan</span>
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={!code.trim()}
+              onClick={handleOpenSubmitModal}
+              title="Kirim hasil coding ke guru untuk diperiksa"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-40"
+            >
+              <Send className="h-3 w-3" aria-hidden="true" />
+              <span>Kirim Jawaban</span>
+            </button>
           </div>
         </div>
 
@@ -854,6 +949,130 @@ export default function PythonCompilerView() {
           </p>
         </footer>
       </section>
+
+      {/* ==================== MODAL KIRIM JAWABAN KE GURU ==================== */}
+      {showSubmitModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="submit-answer-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 px-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0F172A] p-6 text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 id="submit-answer-title" className="text-base font-bold text-white">
+                    Kirim Jawaban ke Guru
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {authSession?.nama ?? 'Siswa'}
+                    {authSession?.kelas ? ` · ${authSession.kelas}` : ''}
+                    {authSession?.nis ? ` (${authSession.nis})` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSubmitAnswer} className="mt-5 space-y-4">
+              <div>
+                <label
+                  htmlFor="submit-answer-judul"
+                  className="block text-xs font-semibold text-slate-300"
+                >
+                  Judul Tugas / Ulangan
+                </label>
+                <input
+                  id="submit-answer-judul"
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={submitTitle}
+                  onChange={(e) => setSubmitTitle(e.target.value)}
+                  placeholder="Contoh: Ulangan Harian Python"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-slate-700 bg-[#070B15] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-800 bg-[#070B15] p-3 text-xs">
+                <div>
+                  <p className="text-slate-400">Status Eksekusi</p>
+                  <p
+                    className={`mt-0.5 font-semibold ${
+                      status === 'error' || (analysis && !analysis.valid)
+                        ? 'text-rose-400'
+                        : status === 'success'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                    }`}
+                  >
+                    {status === 'error' || (analysis && !analysis.valid)
+                      ? 'Error'
+                      : status === 'success'
+                        ? 'Sukses'
+                        : 'Belum Dijalankan'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-400">Jumlah Baris</p>
+                  <p className="mt-0.5 font-mono font-semibold text-slate-200">
+                    {code.split('\n').length} baris
+                  </p>
+                </div>
+              </div>
+
+              {submitFeedback && (
+                <div
+                  role="alert"
+                  className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    submitFeedback.type === 'success'
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                      : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                  }`}
+                >
+                  {submitFeedback.type === 'success' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{submitFeedback.text}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowSubmitModal(false)}
+                  className="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                >
+                  {submitFeedback?.type === 'success' ? 'Tutup' : 'Batal'}
+                </button>
+                {submitFeedback?.type !== 'success' && (
+                  <button
+                    type="submit"
+                    disabled={isSendingAnswer}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{isSendingAnswer ? 'Mengirim...' : 'Kirim ke Guru'}</span>
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

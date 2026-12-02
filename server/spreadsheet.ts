@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { ActivityLogEntry, ExamStatus, Language, StudentRecord } from './types.ts';
+import type { ActivityLogEntry, CodeSubmission, ExamStatus, Language, StudentRecord } from './types.ts';
 
 function sanitizeSpreadsheetCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
@@ -314,6 +314,41 @@ export function buildLogsCsv(logs: ActivityLogEntry[]): Buffer {
         escapeCsvCell(log.aktivitas),
         escapeCsvCell(log.tingkat),
         escapeCsvCell(log.detail),
+      ].join(','),
+    );
+  }
+  return Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf-8');
+}
+
+export function buildSubmissionsCsv(submissions: CodeSubmission[]): Buffer {
+  const headers = [
+    'Waktu Kirim',
+    'NISN',
+    'Nama Siswa',
+    'Kelas',
+    'Judul',
+    'Status',
+    'Pelanggaran',
+    'Nilai Guru',
+    'Catatan Guru',
+    'Kode Program',
+    'Output',
+  ];
+  const lines = [headers.join(',')];
+  for (const sub of submissions) {
+    lines.push(
+      [
+        escapeCsvCell(new Date(sub.submittedAt).toLocaleString('id-ID')),
+        escapeCsvCell(sub.nis),
+        escapeCsvCell(sub.nama),
+        escapeCsvCell(sub.kelas),
+        escapeCsvCell(sub.judul),
+        escapeCsvCell(sub.status),
+        escapeCsvCell(sub.pelanggaran),
+        escapeCsvCell(sub.nilaiGuru ?? 'Belum dinilai'),
+        escapeCsvCell(sub.catatanGuru ?? ''),
+        escapeCsvCell(sub.code),
+        escapeCsvCell(sub.output),
       ].join(','),
     );
   }

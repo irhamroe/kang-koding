@@ -14,6 +14,7 @@ import {
   buildLogsCsv,
   buildStudentsCsv,
   buildStudentsXlsx,
+  buildSubmissionsCsv,
   buildTemplateCsv,
   buildTemplateXlsx,
   parseStudentsFile,
@@ -23,15 +24,19 @@ import {
   bulkUpsertStudents,
   changeTeacherPasscode,
   clearActivityLogs,
+  createSubmission,
   deleteExamPackage,
   deleteLearningModule,
   deleteStudentByNis,
+  deleteSubmission,
+  deleteSubmissionsBatch,
   findExamPackageById,
   findStudentByNis,
   flushStoreSyncs,
   getAuthStatus,
   getExamSettings,
   getStoreInfo,
+  gradeSubmission,
   initStore,
   issueStudentToken,
   issueTeacherToken,
@@ -39,6 +44,7 @@ import {
   listExamPackages,
   listLearningModules,
   listStudents,
+  listSubmissions,
   resetAllStudentExamSessions,
   setupInitialTeacherPasscode,
   updateExamSettings,
@@ -528,11 +534,109 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({
       students: listStudents(),
       logs: listActivityLogs(),
+      submissions: listSubmissions(),
       examPackages: listExamPackages(false),
       learningModules: listLearningModules(),
       examSettings: getExamSettings(),
       database: getStoreInfo(),
     });
+  });
+
+  // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
+  app.post('/api/submissions', (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
+    const kelas = typeof req.body?.kelas === 'string' ? req.body.kelas.trim() : '-';
+    const judul = typeof req.body?.judul === 'string' ? req.body.judul.trim() : 'Praktik Python';
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const output = typeof req.body?.output === 'string' ? req.body.output : '';
+    const rawStatus = req.body?.status;
+    const status: 'Sukses' | 'Error' | 'Belum Dijalankan' =
+      rawStatus === 'Sukses' || rawStatus === 'Error' ? rawStatus : 'Belum Dijalankan';
+    const pelanggaran =
+      typeof req.body?.pelanggaran === 'number' && req.body.pelanggaran >= 0
+        ? Math.round(req.body.pelanggaran)
+        : 0;
+
+    if (!nis || !nama) {
+      res.status(400).json({ error: 'Identitas siswa tidak lengkap.' });
+      return;
+    }
+    if (!code.trim()) {
+      res.status(400).json({ error: 'Kode program masih kosong. Tulis kode terlebih dahulu sebelum mengirim.' });
+      return;
+    }
+
+    const saved = createSubmission({
+      nis,
+      nama,
+      kelas,
+      judul: judul || 'Praktik Python',
+      code,
+      output,
+      status,
+      pelanggaran,
+    });
+
+    appendActivityLog({
+      nis: saved.nis,
+      nama: saved.nama,
+      kelas: saved.kelas,
+      aktivitas: 'Kirim Jawaban Coding',
+      tingkat: saved.status === 'Error' ? 'warning' : 'normal',
+      detail: `Mengirim hasil pekerjaan "${saved.judul}" (Status: ${saved.status}, Pelanggaran: ${saved.pelanggaran}).`,
+    });
+
+    res.json({ ok: true, submission: saved });
+  });
+
+  app.patch('/api/admin/submissions/:id', requireTeacherAuth, (req, res) => {
+    const id = req.params.id;
+    let nilaiGuru: number | null = null;
+    if (req.body?.nilaiGuru !== null && req.body?.nilaiGuru !== undefined && req.body?.nilaiGuru !== '') {
+      const num = Number(req.body.nilaiGuru);
+      if (Number.isNaN(num) || num < 0 || num > 100) {
+        res.status(400).json({ error: 'Nilai harus berupa angka antara 0 sampai 100.' });
+        return;
+      }
+      nilaiGuru = Math.round(num);
+    }
+    const catatanGuru = typeof req.body?.catatanGuru === 'string' ? req.body.catatanGuru : undefined;
+    const updated = gradeSubmission(id, nilaiGuru, catatanGuru);
+    if (!updated) {
+      res.status(404).json({ error: 'Kiriman jawaban tidak ditemukan.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      submission: updated,
+      submissions: listSubmissions(),
+      students: listStudents(),
+    });
+  });
+
+  app.delete('/api/admin/submissions/:id', requireTeacherAuth, (req, res) => {
+    const deleted = deleteSubmission(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Kiriman jawaban tidak ditemukan.' });
+      return;
+    }
+    res.json({ ok: true, submissions: listSubmissions() });
+  });
+
+  app.post('/api/admin/submissions/bulk-delete', requireTeacherAuth, (req, res) => {
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string')
+      : [];
+    const removedCount = deleteSubmissionsBatch(ids);
+    res.json({ ok: true, removedCount, submissions: listSubmissions() });
+  });
+
+  app.get('/api/admin/submissions/export', requireTeacherAuth, (_req, res) => {
+    const csvBuf = buildSubmissionsCsv(listSubmissions());
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="hasil-codingan-siswa.csv"');
+    res.send(csvBuf);
   });
 
   app.post('/api/admin/exams', requireTeacherAuth, (req, res) => {

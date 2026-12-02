@@ -393,6 +393,8 @@ export default function App() {
               ? 'admin-compiler'
               : `student-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`
           }
+          authSession={authSession}
+          violations={studentViolations}
         />
       )}
 

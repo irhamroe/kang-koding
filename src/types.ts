@@ -187,3 +187,19 @@ export interface AuthSession {
   examStatus?: ExamStatus;
 }
 
+export interface CodeSubmission {
+  id: string;
+  submittedAt: string;
+  nis: string;
+  nama: string;
+  kelas: string;
+  judul: string;
+  code: string;
+  output: string;
+  status: 'Sukses' | 'Error' | 'Belum Dijalankan';
+  pelanggaran: number;
+  nilaiGuru: number | null;
+  catatanGuru?: string;
+  gradedAt?: string;
+}
+

@@ -5,6 +5,7 @@ import { cert, getApps, initializeApp, type Credential, type ServiceAccount } fr
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type {
   ActivityLogEntry,
+  CodeSubmission,
   ExamPackage,
   ExamSettings,
   LearningModule,
@@ -17,6 +18,7 @@ const COLLECTIONS = {
   config: 'kangkoding_config',
   students: 'kangkoding_students',
   logs: 'kangkoding_logs',
+  submissions: 'kangkoding_submissions',
   examPackages: 'kangkoding_exam_packages',
   learningModules: 'kangkoding_learning_modules',
 } as const;
@@ -244,6 +246,7 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
         };
         students?: Record<string, StudentRecord>;
         logs?: Record<string, ActivityLogEntry>;
+        submissions?: Record<string, CodeSubmission>;
         examPackages?: Record<string, ExamPackage>;
         learningModules?: Record<string, LearningModule>;
       } | null>(cfg, 'GET', '');
@@ -291,6 +294,11 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
             (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
           )
         : [];
+      const submissions = raw.submissions
+        ? Object.values(raw.submissions).sort(
+            (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+          )
+        : [];
       const examPackages = raw.examPackages
         ? Object.values(raw.examPackages)
         : fallbackSeed.examPackages;
@@ -306,6 +314,7 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
         },
         students,
         logs,
+        submissions,
         examPackages,
         learningModules,
       };
@@ -319,15 +328,23 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
       // settings() may throw if already called in hot reload
     }
 
-    const [teacherAuthSnap, examSettingsSnap, studentsSnap, logsSnap, examPkgSnap, modulesSnap] =
-      await Promise.all([
-        firestore.collection(COLLECTIONS.config).doc('teacherAuth').get(),
-        firestore.collection(COLLECTIONS.config).doc('examSettings').get(),
-        firestore.collection(COLLECTIONS.students).get(),
-        firestore.collection(COLLECTIONS.logs).orderBy('timestamp', 'desc').limit(500).get(),
-        firestore.collection(COLLECTIONS.examPackages).get(),
-        firestore.collection(COLLECTIONS.learningModules).get(),
-      ]);
+    const [
+      teacherAuthSnap,
+      examSettingsSnap,
+      studentsSnap,
+      logsSnap,
+      submissionsSnap,
+      examPkgSnap,
+      modulesSnap,
+    ] = await Promise.all([
+      firestore.collection(COLLECTIONS.config).doc('teacherAuth').get(),
+      firestore.collection(COLLECTIONS.config).doc('examSettings').get(),
+      firestore.collection(COLLECTIONS.students).get(),
+      firestore.collection(COLLECTIONS.logs).orderBy('timestamp', 'desc').limit(500).get(),
+      firestore.collection(COLLECTIONS.submissions).orderBy('submittedAt', 'desc').limit(500).get(),
+      firestore.collection(COLLECTIONS.examPackages).get(),
+      firestore.collection(COLLECTIONS.learningModules).get(),
+    ]);
 
     firestoreDb = firestore;
     rtdbConfig = null;
@@ -395,6 +412,7 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
 
     const students = studentsSnap.docs.map((d) => d.data() as StudentRecord);
     const logs = logsSnap.docs.map((d) => d.data() as ActivityLogEntry);
+    const submissions = submissionsSnap.docs.map((d) => d.data() as CodeSubmission);
     const examPackages = examPkgSnap.empty
       ? fallbackSeed.examPackages
       : examPkgSnap.docs.map((d) => d.data() as ExamPackage);
@@ -406,6 +424,7 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
       teacherAuth,
       students,
       logs,
+      submissions,
       examPackages,
       learningModules,
       examSettings,
@@ -606,6 +625,54 @@ export function clearLogsInFirestore(): void {
       await commitBatchedWrites(
         firestore,
         snap.docs.map((d) => (batch) => batch.delete(d.ref)),
+      );
+    },
+  );
+}
+
+export function syncSubmissionToFirestore(submission: CodeSubmission): void {
+  const key = toSafeDocId(submission.id);
+  runSync(
+    `submission:${submission.id}`,
+    async (cfg) => {
+      await rtdbRequest(cfg, 'PUT', `submissions/${key}`, submission);
+    },
+    async (firestore) => {
+      await firestore.collection(COLLECTIONS.submissions).doc(key).set(submission);
+    },
+  );
+}
+
+export function deleteSubmissionFromFirestore(id: string): void {
+  const key = toSafeDocId(id);
+  runSync(
+    `deleteSubmission:${id}`,
+    async (cfg) => {
+      await rtdbRequest(cfg, 'DELETE', `submissions/${key}`);
+    },
+    async (firestore) => {
+      await firestore.collection(COLLECTIONS.submissions).doc(key).delete();
+    },
+  );
+}
+
+export function deleteSubmissionsBatchFromFirestore(ids: string[]): void {
+  if (ids.length === 0) return;
+  runSync(
+    'deleteSubmissionsBatch',
+    async (cfg) => {
+      const updates: Record<string, null> = {};
+      for (const id of ids) {
+        updates[toSafeDocId(id)] = null;
+      }
+      await rtdbRequest(cfg, 'PATCH', 'submissions', updates);
+    },
+    async (firestore) => {
+      await commitBatchedWrites(
+        firestore,
+        ids.map((id) => (batch) => {
+          batch.delete(firestore.collection(COLLECTIONS.submissions).doc(toSafeDocId(id)));
+        }),
       );
     },
   );

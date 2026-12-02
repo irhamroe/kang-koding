@@ -177,10 +177,27 @@ export interface TeacherAuthRecord {
   createdAt: string;
 }
 
+export interface CodeSubmission {
+  id: string;
+  submittedAt: string;
+  nis: string;
+  nama: string;
+  kelas: string;
+  judul: string;
+  code: string;
+  output: string;
+  status: 'Sukses' | 'Error' | 'Belum Dijalankan';
+  pelanggaran: number;
+  nilaiGuru: number | null;
+  catatanGuru?: string;
+  gradedAt?: string;
+}
+
 export interface StoreData {
   teacherAuth: TeacherAuthRecord | null;
   students: StudentRecord[];
   logs: ActivityLogEntry[];
+  submissions: CodeSubmission[];
   examPackages: ExamPackage[];
   learningModules: LearningModule[];
   examSettings: ExamSettings;

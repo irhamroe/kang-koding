@@ -12,6 +12,8 @@ import {
   deleteExamPackageFromFirestore,
   deleteLearningModuleFromFirestore,
   deleteStudentFromFirestore,
+  deleteSubmissionFromFirestore,
+  deleteSubmissionsBatchFromFirestore,
   flushFirebaseSyncs,
   getDeterministicSecretSeed,
   getFirebaseStatus,
@@ -22,10 +24,12 @@ import {
   syncLogToFirestore,
   syncStudentsBatchToFirestore,
   syncStudentToFirestore,
+  syncSubmissionToFirestore,
   syncTeacherAuthToFirestore,
 } from './firebase.ts';
 import type {
   ActivityLogEntry,
+  CodeSubmission,
   ExamPackage,
   ExamSettings,
   ExamStatus,
@@ -198,6 +202,7 @@ function ensureStoreLoaded(): StoreData {
         teacherAuth: parsed.teacherAuth ?? null,
         students: Array.isArray(parsed.students) ? parsed.students : [...DEFAULT_STUDENTS],
         logs: Array.isArray(parsed.logs) ? parsed.logs : [...DEFAULT_LOGS],
+        submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
         examPackages:
           Array.isArray(parsed.examPackages) && parsed.examPackages.length > 0
             ? parsed.examPackages
@@ -220,6 +225,7 @@ function ensureStoreLoaded(): StoreData {
     teacherAuth: null,
     students: [...DEFAULT_STUDENTS],
     logs: [...DEFAULT_LOGS],
+    submissions: [],
     examPackages: structuredClone(DEFAULT_EXAM_PACKAGES),
     learningModules: structuredClone(DEFAULT_LEARNING_MODULES),
     examSettings: { ...DEFAULT_EXAM_SETTINGS },
@@ -808,4 +814,130 @@ export function clearActivityLogs(): void {
   store.logs = [];
   persistStore(store);
   clearLogsInFirestore();
+}
+
+// --- Student Code Submissions (Hasil Pekerjaan Siswa) ---
+export function listSubmissions(): CodeSubmission[] {
+  return [...ensureStoreLoaded().submissions].sort(
+    (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+  );
+}
+
+export function createSubmission(input: {
+  nis: string;
+  nama: string;
+  kelas: string;
+  judul: string;
+  code: string;
+  output: string;
+  status: 'Sukses' | 'Error' | 'Belum Dijalankan';
+  pelanggaran: number;
+}): CodeSubmission {
+  const store = ensureStoreLoaded();
+  const created: CodeSubmission = {
+    id: `sub-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    submittedAt: new Date().toISOString(),
+    nis: input.nis.trim().slice(0, 32) || 'SISWA',
+    nama: input.nama.trim().slice(0, 100) || 'Siswa',
+    kelas: input.kelas.trim().slice(0, 32) || '-',
+    judul: input.judul.trim().slice(0, 120) || 'Praktik Python',
+    code: input.code.slice(0, 30000),
+    output: input.output.slice(0, 12000),
+    status: input.status,
+    pelanggaran: Math.max(0, Math.round(input.pelanggaran)),
+    nilaiGuru: null,
+  };
+
+  store.submissions.unshift(created);
+  if (store.submissions.length > 1000) {
+    store.submissions = store.submissions.slice(0, 1000);
+  }
+
+  // Also keep student's latest submitted code synced on StudentRecord
+  const idx = store.students.findIndex(
+    (s) => s.nis.toLowerCase() === created.nis.toLowerCase(),
+  );
+  if (idx >= 0) {
+    const updatedStudent: StudentRecord = {
+      ...store.students[idx],
+      kodeTerakhir: created.code.slice(0, 12000),
+      paketUjian: created.judul,
+      pelanggaran: Math.max(store.students[idx].pelanggaran, created.pelanggaran),
+    };
+    store.students[idx] = updatedStudent;
+    syncStudentToFirestore(updatedStudent);
+  }
+
+  persistStore(store);
+  syncSubmissionToFirestore(created);
+  return created;
+}
+
+export function gradeSubmission(
+  id: string,
+  nilaiGuru: number | null,
+  catatanGuru?: string,
+): CodeSubmission | null {
+  const store = ensureStoreLoaded();
+  const idx = store.submissions.findIndex((s) => s.id === id);
+  if (idx < 0) return null;
+
+  const cleanScore =
+    nilaiGuru === null
+      ? null
+      : Math.max(0, Math.min(100, Math.round(nilaiGuru)));
+  const updated: CodeSubmission = {
+    ...store.submissions[idx],
+    nilaiGuru: cleanScore,
+    catatanGuru:
+      typeof catatanGuru === 'string' && catatanGuru.trim()
+        ? catatanGuru.trim().slice(0, 500)
+        : undefined,
+    gradedAt: cleanScore !== null ? new Date().toISOString() : undefined,
+  };
+  store.submissions[idx] = updated;
+
+  // Sync score to StudentRecord as well so Daftar Nilai reflects it automatically
+  const stIdx = store.students.findIndex(
+    (s) => s.nis.toLowerCase() === updated.nis.toLowerCase(),
+  );
+  if (stIdx >= 0 && cleanScore !== null) {
+    const updatedStudent: StudentRecord = {
+      ...store.students[stIdx],
+      nilai: cleanScore,
+      status: 'Selesai',
+      paketUjian: updated.judul,
+      waktuSelesai: updated.gradedAt,
+      kodeTerakhir: updated.code.slice(0, 12000),
+    };
+    store.students[stIdx] = updatedStudent;
+    syncStudentToFirestore(updatedStudent);
+  }
+
+  persistStore(store);
+  syncSubmissionToFirestore(updated);
+  return updated;
+}
+
+export function deleteSubmission(id: string): boolean {
+  const store = ensureStoreLoaded();
+  const before = store.submissions.length;
+  store.submissions = store.submissions.filter((s) => s.id !== id);
+  if (store.submissions.length !== before) {
+    persistStore(store);
+    deleteSubmissionFromFirestore(id);
+    return true;
+  }
+  return false;
+}
+
+export function deleteSubmissionsBatch(ids: string[]): number {
+  const store = ensureStoreLoaded();
+  const idSet = new Set(ids);
+  const removed = store.submissions.filter((s) => idSet.has(s.id)).map((s) => s.id);
+  if (removed.length === 0) return 0;
+  store.submissions = store.submissions.filter((s) => !idSet.has(s.id));
+  persistStore(store);
+  deleteSubmissionsBatchFromFirestore(removed);
+  return removed.length;
 }
