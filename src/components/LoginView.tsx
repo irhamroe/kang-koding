@@ -257,7 +257,7 @@ export default function LoginView({
                 setNeedsRegistration(false);
                 setErrorMsg('');
               }}
-              placeholder="Masukkan username..."
+              placeholder="Masukkan username / NISN..."
               className="mt-1.5 h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#0277BD] focus:outline-none focus:ring-2 focus:ring-[#0277BD]/20"
             />
           </div>
@@ -390,6 +390,11 @@ export default function LoginView({
                   : 'Masuk'}
             </span>
           </button>
+
+          <p className="pt-1 text-center text-[11.5px] text-slate-400">
+            Siswa: gunakan <span className="font-semibold text-slate-500">NISN</span> sebagai
+            Username dan Kata Sandi.
+          </p>
         </form>
       </main>
     </div>

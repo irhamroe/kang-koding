@@ -195,38 +195,35 @@ export async function createApiApp(): Promise<express.Express> {
 
   app.post('/api/auth/student-login', (req, res) => {
     const rawNis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
-    const rawNama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
-    const rawKelas = typeof req.body?.kelas === 'string' ? req.body.kelas.trim() : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
 
     if (!rawNis || rawNis.length < 3 || rawNis.length > 32 || !/^[a-zA-Z0-9._-]+$/.test(rawNis)) {
       res.status(400).json({
-        error: 'Format NIS tidak valid. Gunakan 3–32 karakter huruf/angka.',
+        error: 'Format NISN tidak valid. Gunakan 3–32 karakter angka/huruf.',
       });
       return;
     }
 
-    let student = findStudentByNis(rawNis);
-    if (!student) {
-      if (!rawNama || !rawKelas) {
-        res.status(404).json({
-          needsRegistration: true,
-          error:
-            'NIS belum terdaftar di daftar siswa. Lengkapi Nama Lengkap dan Kelas untuk masuk atau periksa kembali NIS Anda.',
-        });
-        return;
-      }
-      if (rawNama.length < 2 || rawNama.length > 80 || rawKelas.length < 1 || rawKelas.length > 32) {
-        res.status(400).json({
-          error: 'Nama lengkap (2–80 karakter) dan Kelas wajib diisi dengan benar.',
-        });
-        return;
-      }
-      student = upsertStudent({
-        nis: rawNis,
-        nama: rawNama,
-        kelas: rawKelas,
-        bahasa: 'python',
+    if (!rawPassword) {
+      res.status(400).json({
+        error: 'Kata sandi wajib diisi (gunakan NISN Anda).',
       });
+      return;
+    }
+
+    const student = findStudentByNis(rawNis);
+    if (!student) {
+      res.status(404).json({
+        error: 'NISN tidak terdaftar di daftar siswa. Periksa kembali NISN Anda atau hubungi pengajar.',
+      });
+      return;
+    }
+
+    if (rawPassword.toLowerCase() !== student.nis.toLowerCase()) {
+      res.status(401).json({
+        error: 'Kata sandi salah. Siswa wajib menggunakan NISN sebagai Username dan Kata Sandi.',
+      });
+      return;
     }
 
     const token = issueStudentToken({
