@@ -12,6 +12,8 @@ interface StudentLockOverlayProps {
   isFullscreen: boolean;
   lockReason: string | null;
   violations: number;
+  studentNis?: string;
+  studentName?: string;
   showUnlockModal: boolean;
   onEnterFullscreen: () => Promise<boolean>;
   onOpenUnlockModal: () => void;
@@ -23,57 +25,37 @@ export default function StudentLockOverlay({
   isFullscreen,
   lockReason,
   violations,
+  studentNis,
+  studentName,
   showUnlockModal,
   onEnterFullscreen,
   onOpenUnlockModal,
   onCloseUnlockModal,
   onTeacherUnlockLogout,
 }: StudentLockOverlayProps) {
-  const [adminPasscode, setAdminPasscode] = useState('');
+  const [studentPassword, setStudentPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
-  const [isVerifying, setIsVerifying] = useState(false);
 
   const needsFullscreenLock = !isFullscreen || lockReason !== null;
 
-  const handleTeacherUnlock = async (e: React.FormEvent) => {
+  const handleStudentUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     setUnlockError('');
-    const clean = adminPasscode.trim();
-    if (clean.length < 4) {
-      setUnlockError('Masukkan kata sandi pengajar (minimal 4 karakter).');
+    const clean = studentPassword.trim();
+    const expectedNis = (studentNis ?? '').trim();
+    if (!clean) {
+      setUnlockError('Masukkan kata sandi (NISN) Anda terlebih dahulu.');
       return;
     }
 
-    setIsVerifying(true);
-    try {
-      const statusRes = await fetch('/api/auth/status');
-      const statusData = statusRes.ok ? await statusRes.json() : null;
-      if (statusData && statusData.isConfigured === false) {
-        setUnlockError(
-          'Kata sandi admin belum diatur. Silakan atur kata sandi melalui login "admin" terlebih dahulu.',
-        );
-        return;
-      }
-
-      const resp = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: clean }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.token) {
-        setUnlockError(data.error || 'Kata sandi pengajar tidak valid.');
-        return;
-      }
-
-      setAdminPasscode('');
-      setUnlockError('');
-      onTeacherUnlockLogout();
-    } catch {
-      setUnlockError('Gagal menghubungi server untuk verifikasi pengajar.');
-    } finally {
-      setIsVerifying(false);
+    if (!expectedNis || clean.toLowerCase() !== expectedNis.toLowerCase()) {
+      setUnlockError('Kata sandi tidak sesuai. Masukkan NISN akun Anda sendiri.');
+      return;
     }
+
+    setStudentPassword('');
+    setUnlockError('');
+    onTeacherUnlockLogout();
   };
 
   if (!needsFullscreenLock && !showUnlockModal) {
@@ -138,19 +120,19 @@ export default function StudentLockOverlay({
                 className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/60 px-4 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
               >
                 <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Keluar Sesi (Perlu Izin Pengajar)</span>
+                <span>Keluar Sesi (Konfirmasi NISN)</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Teacher Passcode Modal for Exiting Locked Student Session */}
+      {/* Student Password (NISN) Modal for Exiting Locked Session */}
       {showUnlockModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="teacher-unlock-title"
+          aria-labelledby="student-unlock-title"
           className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 px-4 backdrop-blur-sm"
         >
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl">
@@ -159,34 +141,34 @@ export default function StudentLockOverlay({
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
               </div>
               <div>
-                <h3 id="teacher-unlock-title" className="text-base font-bold text-slate-900">
-                  Verifikasi Pengajar
+                <h3 id="student-unlock-title" className="text-base font-bold text-slate-900">
+                  Konfirmasi Keluar Sesi
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Siswa tidak dapat keluar tanpa kata sandi pengajar.
+                  Masukkan kata sandi (NISN) {studentName ? studentName : 'Anda'} untuk keluar.
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleTeacherUnlock} className="mt-5 space-y-3.5">
+            <form onSubmit={handleStudentUnlock} className="mt-5 space-y-3.5">
               <div>
                 <label
-                  htmlFor="teacher-unlock-pass"
+                  htmlFor="student-unlock-pass"
                   className="block text-xs font-semibold text-slate-700"
                 >
-                  Kata Sandi Admin / Pengajar
+                  Kata Sandi Siswa (NISN)
                 </label>
                 <input
-                  id="teacher-unlock-pass"
+                  id="student-unlock-pass"
                   type="password"
                   autoFocus
                   required
-                  value={adminPasscode}
+                  value={studentPassword}
                   onChange={(e) => {
-                    setAdminPasscode(e.target.value);
+                    setStudentPassword(e.target.value);
                     setUnlockError('');
                   }}
-                  placeholder="Masukkan kata sandi pengajar..."
+                  placeholder="Masukkan NISN Anda..."
                   className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-[#0277BD] focus:outline-none focus:ring-2 focus:ring-[#0277BD]/20"
                 />
               </div>
@@ -205,7 +187,7 @@ export default function StudentLockOverlay({
                 <button
                   type="button"
                   onClick={() => {
-                    setAdminPasscode('');
+                    setStudentPassword('');
                     setUnlockError('');
                     onCloseUnlockModal();
                   }}
@@ -215,11 +197,10 @@ export default function StudentLockOverlay({
                 </button>
                 <button
                   type="submit"
-                  disabled={isVerifying}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{isVerifying ? 'Memverifikasi...' : 'Akhiri Sesi'}</span>
+                  <span>Akhiri Sesi</span>
                 </button>
               </div>
             </form>

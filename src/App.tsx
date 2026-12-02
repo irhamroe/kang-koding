@@ -361,6 +361,8 @@ export default function App() {
           isFullscreen={isFullscreen}
           lockReason={studentLockReason}
           violations={studentViolations}
+          studentNis={authSession.nis}
+          studentName={authSession.nama}
           showUnlockModal={showTeacherUnlockModal}
           onEnterFullscreen={handleReturnToFullscreen}
           onOpenUnlockModal={() => setShowTeacherUnlockModal(true)}

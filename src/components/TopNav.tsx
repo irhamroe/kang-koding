@@ -139,7 +139,7 @@ export default function TopNav({
             <button
               type="button"
               onClick={onRequestTeacherUnlock}
-              title="Siswa tidak dapat keluar sembarangan — butuh kata sandi pengajar"
+              title="Masukkan kata sandi (NISN) Anda untuk keluar sesi"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Lock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
