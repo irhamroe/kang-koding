@@ -975,7 +975,7 @@ export default function PythonCompilerView({
                 </div>
                 <div>
                   <h3 id="submit-answer-title" className="text-base font-bold text-white">
-                    Kirim Jawaban ke Guru
+                    Konfirmasi Kirim Jawaban
                   </h3>
                   <p className="text-xs text-slate-400">
                     {authSession?.nama ?? 'Siswa'}
@@ -994,7 +994,21 @@ export default function PythonCompilerView({
               </button>
             </div>
 
-            <form onSubmit={handleConfirmSubmitAnswer} className="mt-5 space-y-4">
+            {submitFeedback?.type !== 'success' && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold text-amber-100">
+                    Apakah Anda yakin untuk mengirim jawaban?
+                  </p>
+                  <p className="mt-0.5 text-amber-200/80">
+                    Periksa kembali kode dan hasil eksekusi Anda sebelum dikirim ke guru.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmSubmitAnswer} className="mt-4 space-y-4">
               <div>
                 <label
                   htmlFor="submit-answer-judul"
@@ -1075,7 +1089,7 @@ export default function PythonCompilerView({
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{isSendingAnswer ? 'Mengirim...' : 'Kirim ke Guru'}</span>
+                    <span>{isSendingAnswer ? 'Mengirim...' : 'Ya, Kirim Jawaban'}</span>
                   </button>
                 )}
               </div>
