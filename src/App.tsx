@@ -168,8 +168,7 @@ export default function App() {
       if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
       studentLockedOverlayRef.current = true;
       setStudentViolations((prev) => prev + 1);
-      setStudentResetKey((prev) => prev + 1);
-      setStudentLockReason(`${reason} Isi kode pada compiler telah dikosongkan otomatis.`);
+      setStudentLockReason(reason);
       logStudentViolation(authSession, aktivitas, 'critical', reason);
     };
 
@@ -242,6 +241,7 @@ export default function App() {
     setAuthSession(session);
     setStudentLockReason(null);
     setStudentViolations(0);
+    setStudentResetKey((prev) => prev + 1);
     setShowTeacherUnlockModal(false);
     if (session.role === 'admin') {
       setAdminToken(session.token);
@@ -257,6 +257,7 @@ export default function App() {
     if (examActive || studentLocked) return;
     setAuthSession(null);
     setAdminToken(null);
+    setStudentResetKey((prev) => prev + 1);
     setActiveView('learn');
     exitFullscreen();
   };
@@ -265,6 +266,7 @@ export default function App() {
     setShowTeacherUnlockModal(false);
     setStudentLockReason(null);
     setStudentViolations(0);
+    setStudentResetKey((prev) => prev + 1);
     setAuthSession(null);
     setAdminToken(null);
     setActiveView('learn');

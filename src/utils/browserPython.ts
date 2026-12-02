@@ -46,9 +46,19 @@ async function ensureMainPyodide(): Promise<PyodideInstance> {
             const script = document.createElement('script');
             script.src = `${PYODIDE_CDN}pyodide.js`;
             script.crossOrigin = 'anonymous';
-            script.onload = () => resolve();
-            script.onerror = () =>
-              reject(new Error('Gagal mengunduh runtime Python (Pyodide) dari CDN. Periksa koneksi internet Anda.'));
+            const timer = window.setTimeout(() => {
+              reject(new Error('Waktu muat runtime Python (Pyodide) habis. Periksa koneksi internet Anda.'));
+            }, 25_000);
+            script.onload = () => {
+              window.clearTimeout(timer);
+              resolve();
+            };
+            script.onerror = () => {
+              window.clearTimeout(timer);
+              reject(
+                new Error('Gagal mengunduh runtime Python (Pyodide) dari CDN. Periksa koneksi internet Anda.'),
+              );
+            };
             document.head.appendChild(script);
           });
         }
@@ -207,8 +217,15 @@ export function startBrowserPythonInteractive(
 
   let fallbackController: BrowserPythonController | null = null;
   let stopped = false;
+  let workerResponded = false;
+  const startupTimer = window.setTimeout(() => {
+    if (!workerResponded && !stopped) {
+      switchToMainThread();
+    }
+  }, 10_000);
 
   const switchToMainThread = () => {
+    window.clearTimeout(startupTimer);
     worker.removeEventListener('message', handleMessage);
     worker.removeEventListener('error', handleError);
     resetWorker();
@@ -228,6 +245,8 @@ export function startBrowserPythonInteractive(
       stopped?: boolean;
     };
     if (msg.id !== id) return;
+    workerResponded = true;
+    window.clearTimeout(startupTimer);
     if (msg.type === 'init_error') {
       switchToMainThread();
       return;
@@ -272,6 +291,7 @@ export function startBrowserPythonInteractive(
     },
     stop: () => {
       stopped = true;
+      window.clearTimeout(startupTimer);
       if (fallbackController) {
         fallbackController.stop();
         return;

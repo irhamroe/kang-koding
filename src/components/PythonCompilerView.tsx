@@ -78,6 +78,7 @@ export default function PythonCompilerView({
 
   const sessionIdRef = useRef<string | null>(null);
   const browserRunnerRef = useRef<BrowserPythonController | null>(null);
+  const useBrowserFallbackRef = useRef<boolean>(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const segmentSeqRef = useRef<number>(1);
   const analyzeTimerRef = useRef<number | null>(null);
@@ -188,6 +189,32 @@ export default function PythonCompilerView({
     };
   }, [code, triggerAnalysis]);
 
+  const runInBrowserPython = useCallback(
+    (source: string) => {
+      browserRunnerRef.current = startBrowserPythonInteractive(source, {
+        onStdout: (text) => appendSegment('stdout', text),
+        onStderr: (text) => appendSegment('stderr', text),
+        onInputRequest: (prompt) => {
+          setPendingPrompt(prompt);
+          setInputValue('');
+          setStatus('waiting_input');
+        },
+        onDone: (res) => {
+          browserRunnerRef.current = null;
+          setPendingPrompt(null);
+          setElapsedMs(res.executionTimeMs);
+          if (res.stopped) {
+            appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
+            setStatus('error');
+          } else {
+            setStatus(res.success ? 'success' : 'error');
+          }
+        },
+      });
+    },
+    [appendSegment],
+  );
+
   const handleRunInteractive = async () => {
     await closeActiveStream(true);
     setShowVisualize(false);
@@ -195,9 +222,21 @@ export default function PythonCompilerView({
     setOutputSegments([]);
     setPendingPrompt(null);
     setInputValue('');
+
+    if (!code.trim()) {
+      appendSegment('stderr', 'Tulis kode Python terlebih dahulu sebelum menekan Jalankan.\n');
+      setStatus('error');
+      return;
+    }
+
     runStartTimeRef.current = Date.now();
     setElapsedMs(0);
     setStatus('running');
+
+    if (useBrowserFallbackRef.current) {
+      runInBrowserPython(code);
+      return;
+    }
 
     try {
       const resp = await fetch('/api/compile/interactive/start', {
@@ -215,26 +254,8 @@ export default function PythonCompilerView({
         error?: string;
       };
       if (resp.ok && data.fallbackBrowserPython) {
-        browserRunnerRef.current = startBrowserPythonInteractive(code, {
-          onStdout: (text) => appendSegment('stdout', text),
-          onStderr: (text) => appendSegment('stderr', text),
-          onInputRequest: (prompt) => {
-            setPendingPrompt(prompt);
-            setInputValue('');
-            setStatus('waiting_input');
-          },
-          onDone: (res) => {
-            browserRunnerRef.current = null;
-            setPendingPrompt(null);
-            setElapsedMs(res.executionTimeMs);
-            if (res.stopped) {
-              appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
-              setStatus('error');
-            } else {
-              setStatus(res.success ? 'success' : 'error');
-            }
-          },
-        });
+        useBrowserFallbackRef.current = true;
+        runInBrowserPython(code);
         return;
       }
 
@@ -566,7 +587,7 @@ export default function PythonCompilerView({
           </div>
 
           {/* Editor Toolbar Actions */}
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="ml-auto flex items-center gap-1.5 overflow-x-auto">
             <button
               type="button"
               onClick={handleCycleFontSize}
@@ -619,31 +640,31 @@ export default function PythonCompilerView({
               type="button"
               disabled={isDebugging}
               onClick={handleVisualize}
-              className="inline-flex h-7 items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 px-2.5 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:opacity-50"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 px-2.5 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:opacity-50"
             >
               {isDebugging ? 'Memuat...' : 'Visualize'}
             </button>
-
-            {isActiveExecution ? (
-              <button
-                type="button"
-                onClick={handleCancelInteractive}
-                className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700"
-              >
-                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-                <span>Stop</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleRunInteractive}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[#0EA5E9] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#0284C7]"
-              >
-                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                <span>Jalankan</span>
-              </button>
-            )}
           </div>
+
+          {isActiveExecution ? (
+            <button
+              type="button"
+              onClick={handleCancelInteractive}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-rose-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700"
+            >
+              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleRunInteractive}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[#0EA5E9] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#0284C7]"
+            >
+              <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+              <span>Jalankan</span>
+            </button>
+          )}
         </div>
 
         {/* Code Editor Area */}
