@@ -45,6 +45,9 @@ function loadScriptSequential(src: string): Promise<void> {
       resolve();
       return;
     }
+    if (existing) {
+      existing.remove();
+    }
     const script = document.createElement('script');
     script.src = src;
     script.async = false;

@@ -823,7 +823,7 @@ export default function AdminDashboard({
 
   const filteredSubmissions = submissions
     .filter((sub) => {
-      const matchesClass = classFilter === 'all' || sub.kelas === classFilter;
+      const matchesClass = classFilter === 'ALL' || sub.kelas === classFilter;
       const matchesStatus =
         submissionStatusFilter === 'all'
           ? true
@@ -833,10 +833,10 @@ export default function AdminDashboard({
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
-        sub.nis.toLowerCase().includes(q) ||
-        sub.nama.toLowerCase().includes(q) ||
-        sub.kelas.toLowerCase().includes(q) ||
-        sub.judul.toLowerCase().includes(q);
+        (sub.nis || '').toLowerCase().includes(q) ||
+        (sub.nama || '').toLowerCase().includes(q) ||
+        (sub.kelas || '').toLowerCase().includes(q) ||
+        (sub.judul || '').toLowerCase().includes(q);
       return matchesClass && matchesStatus && matchesSearch;
     })
     .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
@@ -1428,7 +1428,7 @@ export default function AdminDashboard({
                 onChange={(e) => setClassFilter(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
               >
-                <option value="all">Semua Kelas</option>
+                <option value="ALL">Semua Kelas</option>
                 {classes.map((cls) => (
                   <option key={cls} value={cls}>
                     {cls}

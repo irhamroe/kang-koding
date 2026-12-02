@@ -260,6 +260,11 @@ export default function PythonCompilerView({
       }
 
       if (!resp.ok || !data.sessionId) {
+        if (resp.status >= 500) {
+          useBrowserFallbackRef.current = true;
+          runInBrowserPython(code);
+          return;
+        }
         appendSegment('stderr', data.error || 'Gagal menjalankan program Python.\n');
         setStatus('error');
         return;
@@ -342,8 +347,8 @@ export default function PythonCompilerView({
         }
       };
     } catch {
-      appendSegment('stderr', 'Tidak dapat terhubung ke server compiler Python.\n');
-      setStatus('error');
+      useBrowserFallbackRef.current = true;
+      runInBrowserPython(code);
     }
   };
 
@@ -572,7 +577,7 @@ export default function PythonCompilerView({
       <section className="flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
         {/* Card Top Window Bar */}
         <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             {/* macOS window dots */}
             <div className="flex items-center gap-1.5" aria-hidden="true">
               <span className="h-3 w-3 rounded-full bg-[#EF4444]" />
@@ -587,7 +592,7 @@ export default function PythonCompilerView({
           </div>
 
           {/* Editor Toolbar Actions */}
-          <div className="ml-auto flex items-center gap-1.5 overflow-x-auto">
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 overflow-x-auto">
             <button
               type="button"
               onClick={handleCycleFontSize}
