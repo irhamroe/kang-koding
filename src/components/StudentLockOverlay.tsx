@@ -151,6 +151,19 @@ export default function StudentLockOverlay({
             </div>
 
             <form onSubmit={handleStudentUnlock} className="mt-5 space-y-3.5">
+              {violations > 0 && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+                >
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+                  <span>
+                    Peringatan Pelanggaran ({violations}x): Percobaan keluar sesi telah dicatat ke
+                    log pengajar.
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="student-unlock-pass"

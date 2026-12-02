@@ -7,6 +7,7 @@ import StudentLockOverlay from './components/StudentLockOverlay';
 import TopNav from './components/TopNav';
 import WelcomeView from './components/WelcomeView';
 import { EXAM_PACKAGES, LEARNING_MODULES } from './data/curriculum';
+import { playViolationAlertSound, primeViolationAudio } from './utils/alertSound';
 import type {
   AppView,
   AuthSession,
@@ -61,6 +62,7 @@ export default function App() {
 
   const studentArmedRef = useRef<boolean>(false);
   const studentLockedOverlayRef = useRef<boolean>(false);
+  const wasFullscreenRef = useRef<boolean>(false);
   const armTimerRef = useRef<number | null>(null);
 
   // Live server-managed curriculum, exam packages & security settings
@@ -109,13 +111,19 @@ export default function App() {
   }, [refreshPublicConfig]);
 
   const requestFullscreen = useCallback(async (): Promise<boolean> => {
+    primeViolationAudio();
     try {
       if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
+        wasFullscreenRef.current = true;
         setIsFullscreen(true);
         return true;
       }
-      return Boolean(document.fullscreenElement);
+      const active = Boolean(document.fullscreenElement);
+      if (active) {
+        wasFullscreenRef.current = true;
+      }
+      return active;
     } catch {
       // Browser may block automatic fullscreen before first user gesture
       return false;
@@ -123,6 +131,7 @@ export default function App() {
   }, []);
 
   const exitFullscreen = useCallback(async () => {
+    wasFullscreenRef.current = false;
     try {
       if (document.fullscreenElement && document.exitFullscreen) {
         await document.exitFullscreen();
@@ -136,7 +145,11 @@ export default function App() {
   // Track real browser fullscreen state
   useEffect(() => {
     const syncFullscreen = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const active = Boolean(document.fullscreenElement);
+      if (active) {
+        wasFullscreenRef.current = true;
+      }
+      setIsFullscreen(active);
     };
     document.addEventListener('fullscreenchange', syncFullscreen);
     return () => {
@@ -195,25 +208,27 @@ export default function App() {
     }
 
     armStudentProtection();
+    if (document.fullscreenElement) {
+      wasFullscreenRef.current = true;
+    }
 
     let lastEscViolationAt = 0;
 
-    const recordExtraViolation = (aktivitas: string, reason: string) => {
+    const recordViolation = (
+      aktivitas: string,
+      reason: string,
+      tingkat: 'warning' | 'critical' = 'critical',
+    ) => {
+      playViolationAlertSound();
       setStudentViolations((prev) => prev + 1);
       setStudentLockReason((prev) => prev ?? reason);
-      logStudentViolation(authSession, aktivitas, 'critical', reason);
+      logStudentViolation(authSession, aktivitas, tingkat, reason);
     };
 
     const triggerLock = (aktivitas: string, reason: string) => {
       if (!studentArmedRef.current) return;
-      if (studentLockedOverlayRef.current) {
-        recordExtraViolation(aktivitas, reason);
-        return;
-      }
       studentLockedOverlayRef.current = true;
-      setStudentViolations((prev) => prev + 1);
-      setStudentLockReason(reason);
-      logStudentViolation(authSession, aktivitas, 'critical', reason);
+      recordViolation(aktivitas, reason, 'critical');
     };
 
     const handleVisibilityChange = () => {
@@ -226,31 +241,39 @@ export default function App() {
     };
 
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement) {
-        const justCountedEsc = Date.now() - lastEscViolationAt <= 600;
-        lastEscViolationAt = Date.now();
-        if (justCountedEsc) {
-          studentLockedOverlayRef.current = true;
-          setStudentLockReason((prev) =>
-            prev ?? 'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
-          );
-          return;
-        }
-        triggerLock(
-          'Keluar Layar Penuh',
-          'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
-        );
+      if (document.fullscreenElement) {
+        wasFullscreenRef.current = true;
+        return;
       }
+      if (!wasFullscreenRef.current) {
+        return;
+      }
+      wasFullscreenRef.current = false;
+
+      const justCountedEsc = Date.now() - lastEscViolationAt <= 600;
+      lastEscViolationAt = Date.now();
+      studentLockedOverlayRef.current = true;
+      const reason =
+        'Anda keluar dari mode layar penuh (ESC). Aktifkan kembali layar penuh untuk melanjutkan.';
+      if (justCountedEsc) {
+        setStudentLockReason((prev) => prev ?? reason);
+        return;
+      }
+      recordViolation('Keluar Layar Penuh (ESC)', reason, 'critical');
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      primeViolationAudio();
       if (e.key === 'Escape') {
         e.preventDefault();
         if (Date.now() - lastEscViolationAt > 600) {
           lastEscViolationAt = Date.now();
-          recordExtraViolation(
+          wasFullscreenRef.current = false;
+          studentLockedOverlayRef.current = true;
+          recordViolation(
             'Menekan Tombol ESC',
-            'Terdeteksi penekanan tombol ESC saat sesi atau jendela konfirmasi keluar berlangsung.',
+            'Terdeteksi penekanan tombol ESC untuk keluar dari mode layar penuh atau saat sesi berlangsung.',
+            'critical',
           );
         }
         return;
@@ -264,6 +287,7 @@ export default function App() {
 
       if (isBlockedShortcut) {
         e.preventDefault();
+        playViolationAlertSound();
         setStudentViolations((prev) => prev + 1);
         logStudentViolation(
           authSession,
@@ -272,6 +296,10 @@ export default function App() {
           `Siswa menekan pintasan terlarang (${e.key}) pada Python Compiler.`,
         );
       }
+    };
+
+    const handlePointerDown = () => {
+      primeViolationAudio();
     };
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -286,6 +314,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('beforeunload', handleBeforeUnload);
 
@@ -297,6 +326,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
@@ -340,6 +370,17 @@ export default function App() {
     setAdminToken(null);
     setActiveView('learn');
     exitFullscreen();
+  };
+
+  const handleAttemptStudentExit = () => {
+    if (!authSession || authSession.role !== 'student') return;
+    primeViolationAudio();
+    playViolationAlertSound();
+    const reason = 'Siswa menekan tombol Keluar saat sesi sedang terkunci.';
+    setStudentViolations((prev) => prev + 1);
+    setStudentLockReason((prev) => prev ?? reason);
+    logStudentViolation(authSession, 'Percobaan Keluar Sesi', 'critical', reason);
+    setShowTeacherUnlockModal(true);
   };
 
   const handleReturnToFullscreen = async (): Promise<boolean> => {
@@ -419,7 +460,7 @@ export default function App() {
           onNavigate={handleNavigate}
           onToggleFullscreen={handleToggleFullscreen}
           onLogout={handleLogout}
-          onRequestTeacherUnlock={() => setShowTeacherUnlockModal(true)}
+          onRequestTeacherUnlock={handleAttemptStudentExit}
         />
       )}
 
@@ -432,7 +473,7 @@ export default function App() {
           studentName={authSession.nama}
           showUnlockModal={showTeacherUnlockModal}
           onEnterFullscreen={handleReturnToFullscreen}
-          onOpenUnlockModal={() => setShowTeacherUnlockModal(true)}
+          onOpenUnlockModal={handleAttemptStudentExit}
           onCloseUnlockModal={() => setShowTeacherUnlockModal(false)}
           onTeacherUnlockLogout={handleTeacherUnlockLogout}
         />
