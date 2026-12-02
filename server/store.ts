@@ -458,7 +458,11 @@ export function verifyStudentToken(
 
 // --- Students ---
 export function listStudents(): StudentRecord[] {
-  return ensureStoreLoaded().students;
+  return [...ensureStoreLoaded().students].sort(
+    (a, b) =>
+      a.nama.localeCompare(b.nama, 'id', { numeric: true, sensitivity: 'base' }) ||
+      a.nis.localeCompare(b.nis, 'id', { numeric: true, sensitivity: 'base' }),
+  );
 }
 
 export function findStudentByNis(nis: string): StudentRecord | undefined {

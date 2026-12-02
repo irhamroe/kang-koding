@@ -628,7 +628,9 @@ export default function AdminDashboard({
   }
 
   // --- Computed Analytics ---
-  const classes = Array.from(new Set(students.map((s) => s.kelas))).sort();
+  const compareNatural = (a: string, b: string) =>
+    a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' });
+  const classes = Array.from(new Set(students.map((s) => s.kelas))).sort(compareNatural);
   const gradedStudents = students.filter((s) => typeof s.nilai === 'number');
   const avgScore =
     gradedStudents.length > 0
@@ -659,16 +661,18 @@ export default function AdminDashboard({
     };
   });
 
-  const filteredStudents = students.filter((s) => {
-    const matchesClass = classFilter === 'ALL' || s.kelas === classFilter;
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      s.nis.toLowerCase().includes(q) ||
-      s.nama.toLowerCase().includes(q) ||
-      s.kelas.toLowerCase().includes(q);
-    return matchesClass && matchesSearch;
-  });
+  const filteredStudents = students
+    .filter((s) => {
+      const matchesClass = classFilter === 'ALL' || s.kelas === classFilter;
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        s.nis.toLowerCase().includes(q) ||
+        s.nama.toLowerCase().includes(q) ||
+        s.kelas.toLowerCase().includes(q);
+      return matchesClass && matchesSearch;
+    })
+    .sort((a, b) => compareNatural(a.nama, b.nama) || compareNatural(a.nis, b.nis));
 
   const filteredGrades = filteredStudents.filter((s) => {
     if (kkmFilter === 'pass') return typeof s.nilai === 'number' && s.nilai >= settings.kkm;
