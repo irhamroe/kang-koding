@@ -15,6 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import type { AnalysisResult, DebugResult, DebugStep } from '../types';
+import {
+  analyzeBrowserPython,
+  debugBrowserPython,
+  startBrowserPythonInteractive,
+  type BrowserPythonController,
+} from '../utils/browserPython';
 import CodeEditor from './CodeEditor';
 
 type FontSizeOption = 'sm' | 'base' | 'lg';
@@ -80,6 +86,7 @@ export default function PythonCompilerView() {
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
 
   const sessionIdRef = useRef<string | null>(null);
+  const browserRunnerRef = useRef<BrowserPythonController | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const segmentSeqRef = useRef<number>(1);
   const analyzeTimerRef = useRef<number | null>(null);
@@ -116,6 +123,10 @@ export default function PythonCompilerView() {
   }, [status]);
 
   const closeActiveStream = useCallback(async (stopRemote = true) => {
+    if (browserRunnerRef.current) {
+      browserRunnerRef.current.stop();
+      browserRunnerRef.current = null;
+    }
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
       eventSourceRef.current = null;
@@ -159,8 +170,13 @@ export default function PythonCompilerView() {
         }),
       });
       if (resp.ok) {
-        const data = (await resp.json()) as AnalysisResult;
-        setAnalysis(data);
+        const data = (await resp.json()) as AnalysisResult & { fallbackBrowserPython?: boolean };
+        if (data.fallbackBrowserPython) {
+          const browserRes = await analyzeBrowserPython(source);
+          setAnalysis(browserRes);
+        } else {
+          setAnalysis(data);
+        }
       }
     } catch {
       // Ignore transient errors while typing
@@ -203,6 +219,30 @@ export default function PythonCompilerView() {
         }),
       });
       const data = await resp.json();
+      if (resp.ok && data.fallbackBrowserPython) {
+        browserRunnerRef.current = startBrowserPythonInteractive(code, {
+          onStdout: (text) => appendSegment('stdout', text),
+          onStderr: (text) => appendSegment('stderr', text),
+          onInputRequest: (prompt) => {
+            setPendingPrompt(prompt);
+            setInputValue('');
+            setStatus('waiting_input');
+          },
+          onDone: (res) => {
+            browserRunnerRef.current = null;
+            setPendingPrompt(null);
+            setElapsedMs(res.executionTimeMs);
+            if (res.stopped) {
+              appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
+              setStatus('error');
+            } else {
+              setStatus(res.success ? 'success' : 'error');
+            }
+          },
+        });
+        return;
+      }
+
       if (!resp.ok || !data.sessionId) {
         appendSegment('stderr', data.error || 'Gagal menjalankan program Python.\n');
         setStatus('error');
@@ -293,8 +333,7 @@ export default function PythonCompilerView() {
 
   const handleSubmitInteractiveInput = async (e: React.FormEvent) => {
     e.preventDefault();
-    const activeId = sessionIdRef.current;
-    if (!activeId || pendingPrompt === null) return;
+    if (pendingPrompt === null) return;
 
     const valueToSend = inputValue;
     const echoedLine = `${pendingPrompt}${valueToSend}\n`;
@@ -302,6 +341,14 @@ export default function PythonCompilerView() {
     setPendingPrompt(null);
     setInputValue('');
     setStatus('running');
+
+    if (browserRunnerRef.current) {
+      browserRunnerRef.current.submitInput(valueToSend);
+      return;
+    }
+
+    const activeId = sessionIdRef.current;
+    if (!activeId) return;
 
     try {
       const resp = await fetch('/api/compile/interactive/input', {
@@ -345,7 +392,10 @@ export default function PythonCompilerView() {
           customLibraries: [],
         }),
       });
-      const data = (await resp.json()) as DebugResult;
+      const raw = (await resp.json()) as DebugResult & { fallbackBrowserPython?: boolean };
+      const data = raw.fallbackBrowserPython
+        ? await debugBrowserPython(code, breakpoints)
+        : raw;
       setDebugResult(data);
       if (data.steps.length > 0) {
         const firstBpIdx = data.steps.findIndex((s) => s.hitBreakpoint);

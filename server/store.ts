@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_EXAM_PACKAGES,
@@ -11,6 +12,8 @@ import {
   deleteExamPackageFromFirestore,
   deleteLearningModuleFromFirestore,
   deleteStudentFromFirestore,
+  flushFirebaseSyncs,
+  getDeterministicSecretSeed,
   getFirebaseStatus,
   initializeFirebaseStore,
   syncExamPackageToFirestore,
@@ -33,14 +36,24 @@ import type {
   StudentRecord,
 } from './types.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'kangkoding-data')
+  : path.resolve(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'kodesma-store.json');
 
-// Ephemeral fallback signing key when SESSION_SECRET is not provided in env
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSessionSecret(): string {
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+  const firebaseSeed = getDeterministicSecretSeed();
+  if (firebaseSeed) {
+    return firebaseSeed;
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
+}
 
 const DEFAULT_STUDENTS: StudentRecord[] = [
   {
@@ -226,18 +239,25 @@ function persistStore(data: StoreData): void {
   }
 }
 
-export async function initStore(): Promise<{
+export async function initStore(forceRefresh = false): Promise<{
   mode: 'realtime-database' | 'firestore' | 'local-json';
   projectId?: string;
   databaseUrl?: string;
   error?: string;
 }> {
+  if (!forceRefresh && cache && getFirebaseStatus().mode !== 'local-json') {
+    return getFirebaseStatus();
+  }
   const localSeed = ensureStoreLoaded();
   const firebaseData = await initializeFirebaseStore(localSeed);
   if (firebaseData) {
     cache = firebaseData;
   }
   return getFirebaseStatus();
+}
+
+export async function flushStoreSyncs(): Promise<void> {
+  await flushFirebaseSyncs();
 }
 
 export function getStoreInfo(): {
@@ -345,7 +365,7 @@ export function issueTeacherToken(): string {
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
@@ -358,7 +378,7 @@ export function verifyTeacherToken(authHeader?: string): boolean {
   if (parts.length !== 2) return false;
   const [encoded, sig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
   const sigBuf = Buffer.from(sig);
@@ -389,7 +409,7 @@ export function issueStudentToken(student: { nis: string; nama: string; kelas: s
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
@@ -404,7 +424,7 @@ export function verifyStudentToken(
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
   const sigBuf = Buffer.from(sig);

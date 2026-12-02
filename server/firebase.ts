@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cert, getApps, initializeApp, type Credential, type ServiceAccount } from 'firebase-admin/app';
@@ -33,6 +34,17 @@ let rtdbConfig: {
 let activeProjectId: string | undefined;
 let activeDatabaseUrl: string | undefined;
 let initError: string | undefined;
+let derivedSecretSeed: string | undefined;
+const pendingSyncs = new Set<Promise<void>>();
+
+export function getDeterministicSecretSeed(): string | undefined {
+  return derivedSecretSeed;
+}
+
+export async function flushFirebaseSyncs(): Promise<void> {
+  if (pendingSyncs.size === 0) return;
+  await Promise.allSettled(Array.from(pendingSyncs));
+}
 
 function toSafeDocId(raw: string): string {
   // RTDB keys cannot contain '.', '$', '#', '[', ']', '/'
@@ -198,6 +210,12 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
   }
 
   const databaseUrl = process.env.FIREBASE_DATABASE_URL?.trim().replace(/\/+$/, '');
+  if (serviceAccount.privateKey) {
+    derivedSecretSeed = crypto
+      .createHash('sha256')
+      .update(`${serviceAccount.projectId}:${serviceAccount.privateKey}`)
+      .digest('hex');
+  }
   const credential = cert(serviceAccount);
 
   try {
@@ -403,21 +421,30 @@ export async function initializeFirebaseStore(fallbackSeed: StoreData): Promise<
   }
 }
 
+function trackPendingSync(promise: Promise<void>): void {
+  pendingSyncs.add(promise);
+  promise.finally(() => {
+    pendingSyncs.delete(promise);
+  });
+}
+
 function runSync(
   label: string,
   rtdbTask: (cfg: NonNullable<typeof rtdbConfig>) => Promise<void>,
   firestoreTask: (firestore: Firestore) => Promise<void>,
 ): void {
   if (rtdbConfig) {
-    rtdbTask(rtdbConfig).catch((err) => {
+    const task = rtdbTask(rtdbConfig).catch((err) => {
       console.error(`[Firebase RTDB] Gagal sinkronisasi (${label}):`, err);
     });
+    trackPendingSync(task);
     return;
   }
   if (firestoreDb) {
-    firestoreTask(firestoreDb).catch((err) => {
+    const task = firestoreTask(firestoreDb).catch((err) => {
       console.error(`[Firebase Firestore] Gagal sinkronisasi (${label}):`, err);
     });
+    trackPendingSync(task);
   }
 }
 
