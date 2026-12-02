@@ -16,10 +16,40 @@ import type {
   LearningModule,
 } from './types';
 
+const ADMIN_SESSION_STORAGE_KEY = 'kangkoding_admin_session';
+
+function readStoredAdminSession(): AuthSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (parsed && parsed.role === 'admin' && typeof parsed.token === 'string' && parsed.token) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredAdminSession(session: AuthSession | null): void {
+  try {
+    if (session && session.role === 'admin' && session.token) {
+      window.sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(session));
+    } else {
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function App() {
-  // Authentication session held strictly in React memory (never localStorage)
-  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
-  const [activeView, setActiveView] = useState<AppView>('learn');
+  // Student sessions stay in React memory only; admin session persists across tab refreshes via sessionStorage
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAdminSession());
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    readStoredAdminSession() ? 'admin' : 'learn',
+  );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [examActive, setExamActive] = useState<boolean>(false);
 
@@ -50,8 +80,10 @@ export default function App() {
   const [learnModuleId, setLearnModuleId] = useState<string>(LEARNING_MODULES[0].id);
   const [learnLanguage, setLearnLanguage] = useState<Language>('python');
 
-  // Admin auth token stored strictly in React memory (never localStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  // Admin auth token restored across refreshes from sessionStorage when valid
+  const [adminToken, setAdminToken] = useState<string | null>(
+    () => readStoredAdminSession()?.token ?? null,
+  );
 
   const refreshPublicConfig = useCallback(async () => {
     try {
@@ -244,9 +276,11 @@ export default function App() {
     setStudentResetKey((prev) => prev + 1);
     setShowTeacherUnlockModal(false);
     if (session.role === 'admin') {
+      writeStoredAdminSession(session);
       setAdminToken(session.token);
       setActiveView('admin');
     } else {
+      writeStoredAdminSession(null);
       setAdminToken(null);
       setLearnLanguage('python');
       setActiveView('learn');
@@ -255,6 +289,7 @@ export default function App() {
 
   const handleLogout = () => {
     if (examActive || studentLocked) return;
+    writeStoredAdminSession(null);
     setAuthSession(null);
     setAdminToken(null);
     setStudentResetKey((prev) => prev + 1);
@@ -267,6 +302,7 @@ export default function App() {
     setStudentLockReason(null);
     setStudentViolations(0);
     setStudentResetKey((prev) => prev + 1);
+    writeStoredAdminSession(null);
     setAuthSession(null);
     setAdminToken(null);
     setActiveView('learn');
@@ -286,8 +322,11 @@ export default function App() {
   const handleAdminTokenChange = (nextToken: string | null) => {
     setAdminToken(nextToken);
     if (!nextToken && authSession?.role === 'admin') {
+      writeStoredAdminSession(null);
       setAuthSession(null);
       setActiveView('learn');
+    } else if (nextToken && authSession?.role === 'admin') {
+      writeStoredAdminSession({ ...authSession, token: nextToken });
     }
   };
 
