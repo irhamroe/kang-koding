@@ -1,0 +1,8 @@
+{
+  "name": "KodeSMA",
+  "description": "Compiler Python & C++ dengan analisis kode real-time, debugger terintegrasi, sistem ujian layar penuh anti pindah tab, serta manajemen siswa dan rekap nilai CSV/Excel untuk SMA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

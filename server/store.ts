@@ -1,0 +1,729 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_EXAM_PACKAGES,
+  DEFAULT_EXAM_SETTINGS,
+  DEFAULT_LEARNING_MODULES,
+} from './defaultCurriculum.ts';
+import type {
+  ActivityLogEntry,
+  ExamPackage,
+  ExamSettings,
+  ExamStatus,
+  Language,
+  LearningModule,
+  LogSeverity,
+  StoreData,
+  StudentRecord,
+} from './types.ts';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_FILE = path.join(DATA_DIR, 'kodesma-store.json');
+
+// Ephemeral fallback signing key when SESSION_SECRET is not provided in env
+const SESSION_SECRET =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
+    ? process.env.SESSION_SECRET
+    : crypto.randomBytes(32).toString('hex');
+
+const DEFAULT_STUDENTS: StudentRecord[] = [
+  {
+    nis: '2026001',
+    nama: 'Alya Putri Ramadhani',
+    kelas: 'XII IPA 1',
+    bahasa: 'python',
+    nilai: 95,
+    pelanggaran: 0,
+    status: 'Selesai',
+    paketUjian: 'UTS — Pengolahan Nilai & Kelulusan',
+    waktuSelesai: '2026-12-01T08:42:15.000Z',
+    kodeTerakhir: `a = int(input())\nb = int(input())\nc = int(input())\nrata = (a + b + c) // 3\nstatus = "Lulus" if rata >= 75 else "Remedial"\nprint(f"Rata-rata: {rata}")\nprint(f"Status: {status}")`,
+  },
+  {
+    nis: '2026002',
+    nama: 'Bagas Pratama Wijaya',
+    kelas: 'XII IPA 1',
+    bahasa: 'cpp',
+    nilai: 88,
+    pelanggaran: 0,
+    status: 'Selesai',
+    paketUjian: 'UTS — Pengolahan Nilai & Kelulusan',
+    waktuSelesai: '2026-12-01T08:48:02.000Z',
+    kodeTerakhir: `#include <iostream>\nusing namespace std;\nint main() {\n    int a, b, c;\n    cin >> a >> b >> c;\n    int rata = (a + b + c) / 3;\n    cout << "Rata-rata: " << rata << endl;\n    cout << "Status: " << (rata >= 75 ? "Lulus" : "Remedial") << endl;\n    return 0;\n}`,
+  },
+  {
+    nis: '2026003',
+    nama: 'Citra Dewi Lestari',
+    kelas: 'XII IPA 1',
+    bahasa: 'python',
+    nilai: 40,
+    pelanggaran: 1,
+    status: 'Dihentikan (Pelanggaran)',
+    paketUjian: 'UTS — Pengolahan Nilai & Kelulusan',
+    waktuSelesai: '2026-12-01T08:31:44.000Z',
+    kodeTerakhir: `a = int(input())\nb = int(input())\n# Belum selesai saat sesi dihentikan`,
+  },
+  {
+    nis: '2026004',
+    nama: 'Dimas Aditya Saputra',
+    kelas: 'XI IPA 2',
+    bahasa: 'cpp',
+    nilai: null,
+    pelanggaran: 0,
+    status: 'Belum Ujian',
+  },
+  {
+    nis: '2026005',
+    nama: 'Eka Nabila Sari',
+    kelas: 'XI IPA 2',
+    bahasa: 'python',
+    nilai: 92,
+    pelanggaran: 0,
+    status: 'Selesai',
+    paketUjian: 'Ujian Praktik — Pola & Deret Aritmetika',
+    waktuSelesai: '2026-12-01T09:15:10.000Z',
+  },
+  {
+    nis: '2026006',
+    nama: 'Farhan Hakim Nugroho',
+    kelas: 'XI IPA 2',
+    bahasa: 'cpp',
+    nilai: null,
+    pelanggaran: 0,
+    status: 'Belum Ujian',
+  },
+  {
+    nis: '2026007',
+    nama: 'Gita Maharani Kusuma',
+    kelas: 'X-A',
+    bahasa: 'python',
+    nilai: 85,
+    pelanggaran: 0,
+    status: 'Selesai',
+    paketUjian: 'UTS — Pengolahan Nilai & Kelulusan',
+    waktuSelesai: '2026-12-01T09:20:33.000Z',
+  },
+  {
+    nis: '2026008',
+    nama: 'Hendra Gunawan',
+    kelas: 'X-A',
+    bahasa: 'python',
+    nilai: null,
+    pelanggaran: 0,
+    status: 'Belum Ujian',
+  },
+];
+
+const DEFAULT_LOGS: ActivityLogEntry[] = [
+  {
+    id: 'log-seed-1',
+    timestamp: '2026-12-01T08:15:00.000Z',
+    nis: '2026001',
+    nama: 'Alya Putri Ramadhani',
+    kelas: 'XII IPA 1',
+    aktivitas: 'Mulai Ujian',
+    tingkat: 'normal',
+    detail: 'Memasuki mode layar penuh untuk paket UTS — Pengolahan Nilai & Kelulusan (Python).',
+  },
+  {
+    id: 'log-seed-2',
+    timestamp: '2026-12-01T08:31:40.000Z',
+    nis: '2026003',
+    nama: 'Citra Dewi Lestari',
+    kelas: 'XII IPA 1',
+    aktivitas: 'Pindah Tab Browser',
+    tingkat: 'critical',
+    detail: 'Terdeteksi perpindahan tab atau jendela diminimalkan (visibilitychange: hidden).',
+  },
+  {
+    id: 'log-seed-3',
+    timestamp: '2026-12-01T08:31:44.000Z',
+    nis: '2026003',
+    nama: 'Citra Dewi Lestari',
+    kelas: 'XII IPA 1',
+    aktivitas: 'Sesi Dihentikan Otomatis',
+    tingkat: 'critical',
+    detail: 'Sesi ujian dikunci otomatis akibat pelanggaran pindah tab. Kode tersimpan dengan skor 40.',
+  },
+  {
+    id: 'log-seed-4',
+    timestamp: '2026-12-01T08:42:15.000Z',
+    nis: '2026001',
+    nama: 'Alya Putri Ramadhani',
+    kelas: 'XII IPA 1',
+    aktivitas: 'Ujian Selesai',
+    tingkat: 'normal',
+    detail: 'Mengumpulkan jawaban secara bersih tanpa pelanggaran. Nilai otomatis: 95.',
+  },
+];
+
+let cache: StoreData | null = null;
+
+function ensureStoreLoaded(): StoreData {
+  if (cache) return cache;
+  try {
+    if (fs.existsSync(DATA_FILE)) {
+      const raw = fs.readFileSync(DATA_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<StoreData>;
+      cache = {
+        teacherAuth: parsed.teacherAuth ?? null,
+        students: Array.isArray(parsed.students) ? parsed.students : [...DEFAULT_STUDENTS],
+        logs: Array.isArray(parsed.logs) ? parsed.logs : [...DEFAULT_LOGS],
+        examPackages:
+          Array.isArray(parsed.examPackages) && parsed.examPackages.length > 0
+            ? parsed.examPackages
+            : structuredClone(DEFAULT_EXAM_PACKAGES),
+        learningModules:
+          Array.isArray(parsed.learningModules) && parsed.learningModules.length > 0
+            ? parsed.learningModules
+            : structuredClone(DEFAULT_LEARNING_MODULES),
+        examSettings: {
+          ...DEFAULT_EXAM_SETTINGS,
+          ...(parsed.examSettings ?? {}),
+        },
+      };
+      return cache;
+    }
+  } catch {
+    // Fall back to defaults if file is corrupted
+  }
+  cache = {
+    teacherAuth: null,
+    students: [...DEFAULT_STUDENTS],
+    logs: [...DEFAULT_LOGS],
+    examPackages: structuredClone(DEFAULT_EXAM_PACKAGES),
+    learningModules: structuredClone(DEFAULT_LEARNING_MODULES),
+    examSettings: { ...DEFAULT_EXAM_SETTINGS },
+  };
+  persistStore(cache);
+  return cache;
+}
+
+function persistStore(data: StoreData): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpFile = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, DATA_FILE);
+  } catch (err) {
+    console.error('Failed to persist store:', err);
+  }
+}
+
+export function getAuthStatus(): { isConfigured: boolean; isEnvManaged: boolean } {
+  const envPass = process.env.TEACHER_PASSCODE?.trim();
+  if (envPass && envPass.length > 0) {
+    return { isConfigured: true, isEnvManaged: true };
+  }
+  const store = ensureStoreLoaded();
+  return { isConfigured: store.teacherAuth !== null, isEnvManaged: false };
+}
+
+function hashPasscode(passcode: string, saltHex?: string): { salt: string; hash: string } {
+  const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return { salt, hash: derived };
+}
+
+export function setupInitialTeacherPasscode(passcode: string): { ok: boolean; error?: string } {
+  const status = getAuthStatus();
+  if (status.isConfigured) {
+    return { ok: false, error: 'Kata sandi admin sudah dikonfigurasi.' };
+  }
+  const clean = passcode.trim();
+  if (clean.length < 4 || clean.length > 64) {
+    return { ok: false, error: 'Kata sandi admin harus antara 4 hingga 64 karakter.' };
+  }
+  const store = ensureStoreLoaded();
+  const { salt, hash } = hashPasscode(clean);
+  store.teacherAuth = {
+    salt,
+    hash,
+    createdAt: new Date().toISOString(),
+  };
+  persistStore(store);
+  return { ok: true };
+}
+
+export function changeTeacherPasscode(
+  currentPasscode: string,
+  newPasscode: string,
+): { ok: boolean; error?: string } {
+  const envPass = process.env.TEACHER_PASSCODE?.trim();
+  if (envPass && envPass.length > 0) {
+    return {
+      ok: false,
+      error: 'Kata sandi dikelola melalui variabel lingkungan TEACHER_PASSCODE.',
+    };
+  }
+  if (!verifyTeacherPasscode(currentPasscode)) {
+    return { ok: false, error: 'Kata sandi saat ini tidak sesuai.' };
+  }
+  const clean = newPasscode.trim();
+  if (clean.length < 4 || clean.length > 64) {
+    return { ok: false, error: 'Kata sandi baru harus antara 4 hingga 64 karakter.' };
+  }
+  const store = ensureStoreLoaded();
+  const { salt, hash } = hashPasscode(clean);
+  store.teacherAuth = {
+    salt,
+    hash,
+    createdAt: new Date().toISOString(),
+  };
+  persistStore(store);
+  return { ok: true };
+}
+
+export function verifyTeacherPasscode(passcode: string): boolean {
+  const clean = passcode.trim();
+  if (!clean) return false;
+
+  const envPass = process.env.TEACHER_PASSCODE?.trim();
+  if (envPass && envPass.length > 0) {
+    const a = Buffer.from(clean, 'utf-8');
+    const b = Buffer.from(envPass, 'utf-8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  const store = ensureStoreLoaded();
+  if (!store.teacherAuth) return false;
+  const computed = hashPasscode(clean, store.teacherAuth.salt);
+  const a = Buffer.from(computed.hash, 'hex');
+  const b = Buffer.from(store.teacherAuth.hash, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function issueTeacherToken(): string {
+  const payload = {
+    role: 'teacher',
+    iat: Date.now(),
+    exp: Date.now() + 12 * 60 * 60 * 1000,
+    jti: crypto.randomBytes(8).toString('hex'),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyTeacherToken(authHeader?: string): boolean {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
+      role?: string;
+      exp?: number;
+    };
+    return payload.role === 'teacher' && typeof payload.exp === 'number' && payload.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function issueStudentToken(student: { nis: string; nama: string; kelas: string }): string {
+  const payload = {
+    role: 'student',
+    nis: student.nis,
+    nama: student.nama,
+    kelas: student.kelas,
+    iat: Date.now(),
+    exp: Date.now() + 8 * 60 * 60 * 1000,
+    jti: crypto.randomBytes(8).toString('hex'),
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyStudentToken(
+  authHeader?: string,
+): { nis: string; nama: string; kelas: string } | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as {
+      role?: string;
+      nis?: string;
+      nama?: string;
+      kelas?: string;
+      exp?: number;
+    };
+    if (
+      payload.role === 'student' &&
+      typeof payload.nis === 'string' &&
+      typeof payload.nama === 'string' &&
+      typeof payload.kelas === 'string' &&
+      typeof payload.exp === 'number' &&
+      payload.exp > Date.now()
+    ) {
+      return { nis: payload.nis, nama: payload.nama, kelas: payload.kelas };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// --- Students ---
+export function listStudents(): StudentRecord[] {
+  return ensureStoreLoaded().students;
+}
+
+export function findStudentByNis(nis: string): StudentRecord | undefined {
+  const clean = nis.trim();
+  return ensureStoreLoaded().students.find((s) => s.nis.toLowerCase() === clean.toLowerCase());
+}
+
+export function upsertStudent(input: {
+  nis: string;
+  nama: string;
+  kelas: string;
+  bahasa?: Language;
+  nilai?: number | null;
+  status?: ExamStatus;
+  pelanggaran?: number;
+}): StudentRecord {
+  const store = ensureStoreLoaded();
+  const cleanNis = input.nis.trim().slice(0, 32);
+  const cleanNama = input.nama.trim().slice(0, 100);
+  const cleanKelas = input.kelas.trim().slice(0, 32);
+  const bahasa: Language = input.bahasa === 'cpp' ? 'cpp' : 'python';
+
+  const existingIndex = store.students.findIndex(
+    (s) => s.nis.toLowerCase() === cleanNis.toLowerCase(),
+  );
+
+  if (existingIndex >= 0) {
+    const existing = store.students[existingIndex];
+    const updated: StudentRecord = {
+      ...existing,
+      nama: cleanNama || existing.nama,
+      kelas: cleanKelas || existing.kelas,
+      bahasa: input.bahasa ?? existing.bahasa,
+      nilai: input.nilai !== undefined ? input.nilai : existing.nilai,
+      status: input.status ?? existing.status,
+      pelanggaran: input.pelanggaran !== undefined ? input.pelanggaran : existing.pelanggaran,
+    };
+    store.students[existingIndex] = updated;
+    persistStore(store);
+    return updated;
+  }
+
+  const created: StudentRecord = {
+    nis: cleanNis,
+    nama: cleanNama,
+    kelas: cleanKelas,
+    bahasa,
+    nilai: input.nilai !== undefined ? input.nilai : null,
+    pelanggaran: input.pelanggaran ?? 0,
+    status: input.status ?? 'Belum Ujian',
+  };
+  store.students.push(created);
+  persistStore(store);
+  return created;
+}
+
+export function bulkUpsertStudents(
+  rows: Array<{
+    nis: string;
+    nama: string;
+    kelas: string;
+    bahasa?: Language;
+    nilai?: number | null;
+    status?: ExamStatus;
+  }>,
+): { inserted: number; updated: number; total: number } {
+  const store = ensureStoreLoaded();
+  let inserted = 0;
+  let updated = 0;
+
+  for (const row of rows) {
+    const cleanNis = row.nis.trim().slice(0, 32);
+    const cleanNama = row.nama.trim().slice(0, 100);
+    const cleanKelas = row.kelas.trim().slice(0, 32) || 'X-A';
+    if (!cleanNis || !cleanNama) continue;
+
+    const idx = store.students.findIndex(
+      (s) => s.nis.toLowerCase() === cleanNis.toLowerCase(),
+    );
+    if (idx >= 0) {
+      store.students[idx] = {
+        ...store.students[idx],
+        nama: cleanNama,
+        kelas: cleanKelas,
+        bahasa: row.bahasa ?? store.students[idx].bahasa,
+        nilai: row.nilai !== undefined ? row.nilai : store.students[idx].nilai,
+        status: row.status ?? store.students[idx].status,
+      };
+      updated++;
+    } else {
+      store.students.push({
+        nis: cleanNis,
+        nama: cleanNama,
+        kelas: cleanKelas,
+        bahasa: row.bahasa ?? 'python',
+        nilai: row.nilai !== undefined ? row.nilai : null,
+        pelanggaran: 0,
+        status: row.status ?? 'Belum Ujian',
+      });
+      inserted++;
+    }
+  }
+
+  persistStore(store);
+  return { inserted, updated, total: store.students.length };
+}
+
+export function updateStudentExamResult(params: {
+  nis: string;
+  nama: string;
+  kelas: string;
+  bahasa: Language;
+  nilai: number;
+  pelanggaran: number;
+  status: ExamStatus;
+  paketUjian: string;
+  kodeTerakhir: string;
+}): StudentRecord {
+  const store = ensureStoreLoaded();
+  const idx = store.students.findIndex(
+    (s) => s.nis.toLowerCase() === params.nis.trim().toLowerCase(),
+  );
+  const now = new Date().toISOString();
+
+  if (idx >= 0) {
+    const updated: StudentRecord = {
+      ...store.students[idx],
+      bahasa: params.bahasa,
+      nilai: params.nilai,
+      pelanggaran: params.pelanggaran,
+      status: params.status,
+      paketUjian: params.paketUjian,
+      waktuSelesai: now,
+      kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
+    };
+    store.students[idx] = updated;
+    persistStore(store);
+    return updated;
+  }
+
+  const created: StudentRecord = {
+    nis: params.nis.trim().slice(0, 32),
+    nama: params.nama.trim().slice(0, 100),
+    kelas: params.kelas.trim().slice(0, 32) || 'Umum',
+    bahasa: params.bahasa,
+    nilai: params.nilai,
+    pelanggaran: params.pelanggaran,
+    status: params.status,
+    paketUjian: params.paketUjian,
+    waktuSelesai: now,
+    kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
+  };
+  store.students.push(created);
+  persistStore(store);
+  return created;
+}
+
+export function deleteStudentByNis(nis: string): boolean {
+  const store = ensureStoreLoaded();
+  const before = store.students.length;
+  store.students = store.students.filter(
+    (s) => s.nis.toLowerCase() !== nis.trim().toLowerCase(),
+  );
+  if (store.students.length !== before) {
+    persistStore(store);
+    return true;
+  }
+  return false;
+}
+
+export function resetAllStudentExamSessions(): number {
+  const store = ensureStoreLoaded();
+  let count = 0;
+  store.students = store.students.map((s) => {
+    count++;
+    return {
+      ...s,
+      nilai: null,
+      pelanggaran: 0,
+      status: 'Belum Ujian',
+      paketUjian: undefined,
+      waktuSelesai: undefined,
+      kodeTerakhir: undefined,
+    };
+  });
+  persistStore(store);
+  return count;
+}
+
+// --- Exam Packages (Soal Ujian) ---
+export function listExamPackages(onlyActive = false): ExamPackage[] {
+  const list = ensureStoreLoaded().examPackages;
+  return onlyActive ? list.filter((p) => p.active) : list;
+}
+
+export function findExamPackageById(id: string): ExamPackage | undefined {
+  return ensureStoreLoaded().examPackages.find((p) => p.id === id);
+}
+
+export function upsertExamPackage(pkg: ExamPackage): ExamPackage {
+  const store = ensureStoreLoaded();
+  const idx = store.examPackages.findIndex((p) => p.id === pkg.id);
+  if (idx >= 0) {
+    store.examPackages[idx] = pkg;
+  } else {
+    store.examPackages.unshift(pkg);
+  }
+  persistStore(store);
+  return pkg;
+}
+
+export function deleteExamPackage(id: string): boolean {
+  const store = ensureStoreLoaded();
+  const before = store.examPackages.length;
+  store.examPackages = store.examPackages.filter((p) => p.id !== id);
+  if (store.examPackages.length !== before) {
+    persistStore(store);
+    return true;
+  }
+  return false;
+}
+
+// --- Learning Modules (Modul Latihan) ---
+export function listLearningModules(): LearningModule[] {
+  return ensureStoreLoaded().learningModules;
+}
+
+export function upsertLearningModule(mod: LearningModule): LearningModule {
+  const store = ensureStoreLoaded();
+  const idx = store.learningModules.findIndex((m) => m.id === mod.id);
+  if (idx >= 0) {
+    store.learningModules[idx] = mod;
+  } else {
+    store.learningModules.push(mod);
+  }
+  persistStore(store);
+  return mod;
+}
+
+export function deleteLearningModule(id: string): boolean {
+  const store = ensureStoreLoaded();
+  const before = store.learningModules.length;
+  store.learningModules = store.learningModules.filter((m) => m.id !== id);
+  if (store.learningModules.length !== before) {
+    persistStore(store);
+    return true;
+  }
+  return false;
+}
+
+// --- Exam Settings ---
+export function getExamSettings(): ExamSettings {
+  return ensureStoreLoaded().examSettings;
+}
+
+export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings {
+  const store = ensureStoreLoaded();
+  store.examSettings = {
+    schoolName:
+      typeof partial.schoolName === 'string' && partial.schoolName.trim()
+        ? partial.schoolName.trim().slice(0, 100)
+        : store.examSettings.schoolName,
+    academicYear:
+      typeof partial.academicYear === 'string' && partial.academicYear.trim()
+        ? partial.academicYear.trim().slice(0, 60)
+        : store.examSettings.academicYear,
+    kkm:
+      typeof partial.kkm === 'number' && !Number.isNaN(partial.kkm)
+        ? Math.max(0, Math.min(100, Math.round(partial.kkm)))
+        : store.examSettings.kkm,
+    autoFullscreen:
+      typeof partial.autoFullscreen === 'boolean'
+        ? partial.autoFullscreen
+        : store.examSettings.autoFullscreen,
+    strictTabSwitch:
+      typeof partial.strictTabSwitch === 'boolean'
+        ? partial.strictTabSwitch
+        : store.examSettings.strictTabSwitch,
+    blockClipboard:
+      typeof partial.blockClipboard === 'boolean'
+        ? partial.blockClipboard
+        : store.examSettings.blockClipboard,
+    allowDebugInExam:
+      typeof partial.allowDebugInExam === 'boolean'
+        ? partial.allowDebugInExam
+        : store.examSettings.allowDebugInExam,
+  };
+  persistStore(store);
+  return store.examSettings;
+}
+
+// --- Activity Logs ---
+export function listActivityLogs(): ActivityLogEntry[] {
+  return ensureStoreLoaded().logs;
+}
+
+export function appendActivityLog(entry: {
+  nis: string;
+  nama: string;
+  kelas: string;
+  aktivitas: string;
+  tingkat: LogSeverity;
+  detail: string;
+}): ActivityLogEntry {
+  const store = ensureStoreLoaded();
+  const created: ActivityLogEntry = {
+    id: `log-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    timestamp: new Date().toISOString(),
+    nis: entry.nis.trim().slice(0, 32) || 'TAMU',
+    nama: entry.nama.trim().slice(0, 100) || 'Siswa',
+    kelas: entry.kelas.trim().slice(0, 32) || '-',
+    aktivitas: entry.aktivitas.trim().slice(0, 80),
+    tingkat: entry.tingkat,
+    detail: entry.detail.trim().slice(0, 300),
+  };
+  store.logs.unshift(created);
+  if (store.logs.length > 500) {
+    store.logs = store.logs.slice(0, 500);
+  }
+  persistStore(store);
+  return created;
+}
+
+export function clearActivityLogs(): void {
+  const store = ensureStoreLoaded();
+  store.logs = [];
+  persistStore(store);
+}

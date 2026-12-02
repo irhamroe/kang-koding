@@ -1,0 +1,838 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FastForward,
+  FileCode2,
+  Play,
+  RotateCcw,
+  Square,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { AnalysisResult, DebugResult, DebugStep } from '../types';
+import CodeEditor from './CodeEditor';
+
+type FontSizeOption = 'sm' | 'base' | 'lg';
+type TerminalStatus = 'idle' | 'running' | 'waiting_input' | 'success' | 'error';
+
+interface OutputSegment {
+  id: number;
+  kind: 'stdout' | 'stderr' | 'info';
+  text: string;
+}
+
+const DEFAULT_PYTHON_CODE = `print("==============================")
+print("     PROGRAM PENJUALAN PULSA")
+print("==============================")
+
+jumlah_transaksi = int(input("Jumlah transaksi: "))
+
+total_pendapatan = 0
+
+for i in range(jumlah_transaksi):
+    print("\\nTransaksi ke-", i + 1)
+
+    nominal = int(input("Nominal pulsa: "))
+
+    if nominal == 10000:
+        biaya = 2000
+    elif nominal == 20000:
+        biaya = 2000
+    elif nominal == 50000:
+        biaya = 1500
+    elif nominal == 100000:
+        biaya = 1000
+    else:
+        biaya = 2500
+
+    total = nominal + biaya
+    total_pendapatan += total
+    print("Total bayar:", total)
+
+print("\\nTotal pendapatan:", total_pendapatan)
+`;
+
+export default function PythonCompilerView() {
+  const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
+  const [fontSize, setFontSize] = useState<FontSizeOption>('base');
+  const [copied, setCopied] = useState<boolean>(false);
+
+  // Interactive terminal state
+  const [status, setStatus] = useState<TerminalStatus>('idle');
+  const [outputSegments, setOutputSegments] = useState<OutputSegment[]>([]);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [inputValue, setInputValue] = useState<string>('');
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
+
+  // Visualize (step-by-step debugger) mode
+  const [showVisualize, setShowVisualize] = useState<boolean>(false);
+  const [isDebugging, setIsDebugging] = useState<boolean>(false);
+  const [debugResult, setDebugResult] = useState<DebugResult | null>(null);
+  const [debugStepIdx, setDebugStepIdx] = useState<number>(-1);
+  const [breakpoints, setBreakpoints] = useState<number[]>([]);
+
+  // Live syntax check
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+
+  const sessionIdRef = useRef<string | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const segmentSeqRef = useRef<number>(1);
+  const analyzeTimerRef = useRef<number | null>(null);
+  const runStartTimeRef = useRef<number>(0);
+  const terminalEndRef = useRef<HTMLDivElement>(null);
+  const promptInputRef = useRef<HTMLInputElement>(null);
+
+  const appendSegment = useCallback((kind: OutputSegment['kind'], text: string) => {
+    if (!text) return;
+    const nextId = segmentSeqRef.current++;
+    setOutputSegments((prev) => [...prev, { id: nextId, kind, text }]);
+  }, []);
+
+  // Auto-scroll terminal output & focus prompt input when Python waits for input()
+  useEffect(() => {
+    terminalEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [outputSegments, pendingPrompt]);
+
+  useEffect(() => {
+    if (status === 'waiting_input') {
+      requestAnimationFrame(() => {
+        promptInputRef.current?.focus();
+      });
+    }
+  }, [status, pendingPrompt]);
+
+  // Update live elapsed timer while program is running
+  useEffect(() => {
+    if (status !== 'running' && status !== 'waiting_input') return;
+    const interval = window.setInterval(() => {
+      setElapsedMs(Date.now() - runStartTimeRef.current);
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [status]);
+
+  const closeActiveStream = useCallback(async (stopRemote = true) => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    const activeId = sessionIdRef.current;
+    sessionIdRef.current = null;
+    if (stopRemote && activeId) {
+      try {
+        await fetch('/api/compile/interactive/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: activeId }),
+        });
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      closeActiveStream(true);
+    };
+  }, [closeActiveStream]);
+
+  // Debounced live syntax check
+  const triggerAnalysis = useCallback(async (source: string) => {
+    if (!source.trim()) {
+      setAnalysis(null);
+      return;
+    }
+    try {
+      const resp = await fetch('/api/compile/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          code: source,
+          enabledLibraries: [],
+          customLibraries: [],
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as AnalysisResult;
+        setAnalysis(data);
+      }
+    } catch {
+      // Ignore transient errors while typing
+    }
+  }, []);
+
+  useEffect(() => {
+    if (analyzeTimerRef.current) {
+      window.clearTimeout(analyzeTimerRef.current);
+    }
+    analyzeTimerRef.current = window.setTimeout(() => {
+      triggerAnalysis(code);
+    }, 450);
+    return () => {
+      if (analyzeTimerRef.current) {
+        window.clearTimeout(analyzeTimerRef.current);
+      }
+    };
+  }, [code, triggerAnalysis]);
+
+  const handleRunInteractive = async () => {
+    await closeActiveStream(true);
+    setShowVisualize(false);
+    setDebugStepIdx(-1);
+    setOutputSegments([]);
+    setPendingPrompt(null);
+    setInputValue('');
+    runStartTimeRef.current = Date.now();
+    setElapsedMs(0);
+    setStatus('running');
+
+    try {
+      const resp = await fetch('/api/compile/interactive/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          enabledLibraries: [],
+          customLibraries: [],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.sessionId) {
+        appendSegment('stderr', data.error || 'Gagal menjalankan program Python.\n');
+        setStatus('error');
+        return;
+      }
+
+      const sessionId = String(data.sessionId);
+      sessionIdRef.current = sessionId;
+
+      const es = new EventSource(`/api/compile/interactive/stream/${encodeURIComponent(sessionId)}`);
+      eventSourceRef.current = es;
+
+      es.addEventListener('stdout', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
+          if (payload.text) {
+            appendSegment('stdout', payload.text);
+          }
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+
+      es.addEventListener('stderr', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
+          if (payload.text) {
+            appendSegment('stderr', payload.text);
+          }
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+
+      es.addEventListener('input', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { prompt?: string };
+          setPendingPrompt(payload.prompt ?? '');
+          setInputValue('');
+          setStatus('waiting_input');
+        } catch {
+          setPendingPrompt('');
+          setStatus('waiting_input');
+        }
+      });
+
+      es.addEventListener('done', (event) => {
+        es.close();
+        if (eventSourceRef.current === es) {
+          eventSourceRef.current = null;
+        }
+        sessionIdRef.current = null;
+        setPendingPrompt(null);
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as {
+            success?: boolean;
+            executionTimeMs?: number;
+            stopped?: boolean;
+          };
+          if (typeof payload.executionTimeMs === 'number') {
+            setElapsedMs(payload.executionTimeMs);
+          }
+          if (payload.stopped) {
+            appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
+            setStatus('error');
+          } else {
+            setStatus(payload.success ? 'success' : 'error');
+          }
+        } catch {
+          setStatus('success');
+        }
+      });
+
+      es.onerror = () => {
+        if (eventSourceRef.current === es) {
+          es.close();
+          eventSourceRef.current = null;
+          sessionIdRef.current = null;
+          setPendingPrompt(null);
+          setStatus((prev) => (prev === 'running' || prev === 'waiting_input' ? 'error' : prev));
+        }
+      };
+    } catch {
+      appendSegment('stderr', 'Tidak dapat terhubung ke server compiler Python.\n');
+      setStatus('error');
+    }
+  };
+
+  const handleSubmitInteractiveInput = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const activeId = sessionIdRef.current;
+    if (!activeId || pendingPrompt === null) return;
+
+    const valueToSend = inputValue;
+    const echoedLine = `${pendingPrompt}${valueToSend}\n`;
+    appendSegment('stdout', echoedLine);
+    setPendingPrompt(null);
+    setInputValue('');
+    setStatus('running');
+
+    try {
+      const resp = await fetch('/api/compile/interactive/input', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: activeId, input: valueToSend }),
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        appendSegment('stderr', data.error || 'Gagal mengirim input ke program.\n');
+        setStatus('error');
+      }
+    } catch {
+      appendSegment('stderr', 'Koneksi terputus saat mengirim input.\n');
+      setStatus('error');
+    }
+  };
+
+  const handleCancelInteractive = async () => {
+    await closeActiveStream(true);
+    setPendingPrompt(null);
+    setInputValue('');
+    appendSegment('info', '\n[Eksekusi dibatalkan]\n');
+    setStatus('error');
+  };
+
+  const handleVisualize = async () => {
+    await closeActiveStream(true);
+    setShowVisualize(true);
+    setIsDebugging(true);
+    try {
+      const resp = await fetch('/api/compile/debug', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          code,
+          stdin: '',
+          breakpoints,
+          enabledLibraries: [],
+          customLibraries: [],
+        }),
+      });
+      const data = (await resp.json()) as DebugResult;
+      setDebugResult(data);
+      if (data.steps.length > 0) {
+        const firstBpIdx = data.steps.findIndex((s) => s.hitBreakpoint);
+        setDebugStepIdx(firstBpIdx >= 0 ? firstBpIdx : 0);
+      } else {
+        setDebugStepIdx(-1);
+      }
+    } catch {
+      setDebugResult({
+        success: false,
+        steps: [],
+        stdout: '',
+        stderr: 'Gagal memulai mode Visualize.',
+        executionTimeMs: 0,
+      });
+      setDebugStepIdx(-1);
+    } finally {
+      setIsDebugging(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard write restrictions
+    }
+  };
+
+  const handleDownloadPy = () => {
+    const blob = new Blob([code], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'main.py';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCycleFontSize = () => {
+    setFontSize((prev) => (prev === 'base' ? 'lg' : prev === 'lg' ? 'sm' : 'base'));
+  };
+
+  const handleClearOutput = async () => {
+    await closeActiveStream(true);
+    setOutputSegments([]);
+    setPendingPrompt(null);
+    setInputValue('');
+    setElapsedMs(0);
+    setStatus('idle');
+  };
+
+  const handleClearEditor = async () => {
+    await closeActiveStream(true);
+    setCode('');
+    setOutputSegments([]);
+    setPendingPrompt(null);
+    setStatus('idle');
+  };
+
+  const handleToggleBreakpoint = (line: number) => {
+    setBreakpoints((prev) =>
+      prev.includes(line) ? prev.filter((l) => l !== line) : [...prev, line].sort((a, b) => a - b),
+    );
+  };
+
+  const currentStep: DebugStep | null =
+    debugResult && debugStepIdx >= 0 && debugStepIdx < debugResult.steps.length
+      ? debugResult.steps[debugStepIdx]
+      : null;
+
+  const prevStep: DebugStep | null =
+    debugResult && debugStepIdx > 0 ? debugResult.steps[debugStepIdx - 1] : null;
+
+  const prevVarMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (prevStep) {
+      for (const v of prevStep.locals) {
+        map.set(v.name, v.value);
+      }
+    }
+    return map;
+  }, [prevStep]);
+
+  const isActiveExecution = status === 'running' || status === 'waiting_input';
+
+  return (
+    <div className="flex h-[calc(100vh-64px)] w-full flex-col gap-4 bg-[#0B1120] p-3 text-slate-100 lg:flex-row lg:p-4">
+      {/* ==================== LEFT CARD: CODE EDITOR ==================== */}
+      <section className="flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
+        {/* Card Top Window Bar */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
+          <div className="flex items-center gap-3">
+            {/* macOS window dots */}
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              <span className="h-3 w-3 rounded-full bg-[#EF4444]" />
+              <span className="h-3 w-3 rounded-full bg-[#F59E0B]" />
+              <span className="h-3 w-3 rounded-full bg-[#10B981]" />
+            </div>
+
+            <div className="ml-1 flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-200">
+              <FileCode2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              <span>main.py</span>
+            </div>
+          </div>
+
+          {/* Editor Toolbar Actions */}
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            <button
+              type="button"
+              onClick={handleCycleFontSize}
+              title="Ubah ukuran teks editor"
+              className="hidden h-7 items-center rounded-md px-2 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white sm:inline-flex"
+            >
+              Teks: {fontSize.toUpperCase()}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              title="Salin kode"
+              className="hidden h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white sm:inline-flex"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  <span className="text-emerald-300">Tersalin</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Salin</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPy}
+              title="Unduh file main.py"
+              className="hidden h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white md:inline-flex"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Unduh .py</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearEditor}
+              title="Kosongkan editor"
+              aria-label="Kosongkan editor"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              disabled={isDebugging}
+              onClick={handleVisualize}
+              className="inline-flex h-7 items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 px-2.5 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:opacity-50"
+            >
+              {isDebugging ? 'Memuat...' : 'Visualize'}
+            </button>
+
+            {isActiveExecution ? (
+              <button
+                type="button"
+                onClick={handleCancelInteractive}
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700"
+              >
+                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRunInteractive}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[#0EA5E9] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#0284C7]"
+              >
+                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                <span>Jalankan</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Code Editor Area */}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <CodeEditor
+            code={code}
+            language="python"
+            diagnostics={analysis?.diagnostics ?? []}
+            breakpoints={breakpoints}
+            activeDebugLine={showVisualize ? (currentStep?.line ?? null) : null}
+            editorTheme="dark"
+            fontSize={fontSize}
+            onChange={setCode}
+            onToggleBreakpoint={handleToggleBreakpoint}
+          />
+        </div>
+      </section>
+
+      {/* ==================== RIGHT CARD: TERMINAL OUTPUT / VISUALIZE ==================== */}
+      <section className="flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
+        {/* Card Top Window Bar */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
+          <div className="flex items-center gap-2">
+            <Terminal className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <span className="text-xs font-semibold text-slate-200">
+              {showVisualize ? 'Visualize Langkah Eksekusi' : 'Python 3.12 Terminal Output'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!showVisualize && (
+              <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                {elapsedMs > 0 ? `${elapsedMs} ms` : '0 ms'}
+              </span>
+            )}
+
+            {showVisualize ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVisualize(false);
+                  setDebugStepIdx(-1);
+                }}
+                title="Kembali ke Terminal Output"
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Tutup</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClearOutput}
+                title="Bersihkan Terminal Output"
+                aria-label="Bersihkan Terminal Output"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Status Sub-Bar */}
+        {!showVisualize && (
+          <div className="flex items-center justify-between border-b border-slate-800/70 bg-[#090E1C] px-4 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  status === 'waiting_input'
+                    ? 'bg-amber-400'
+                    : status === 'running'
+                      ? 'animate-pulse bg-sky-400'
+                      : status === 'success'
+                        ? 'bg-emerald-400'
+                        : status === 'error'
+                          ? 'bg-rose-400'
+                          : 'bg-slate-500'
+                }`}
+              />
+              <span
+                className={`font-medium ${
+                  status === 'waiting_input'
+                    ? 'text-amber-300'
+                    : status === 'running'
+                      ? 'text-sky-300'
+                      : status === 'success'
+                        ? 'text-emerald-300'
+                        : status === 'error'
+                          ? 'text-rose-300'
+                          : 'text-slate-400'
+                }`}
+              >
+                {status === 'waiting_input'
+                  ? 'Menunggu Input Pengguna (input()):'
+                  : status === 'running'
+                    ? 'Menjalankan program...'
+                    : status === 'success'
+                      ? 'Eksekusi selesai'
+                      : status === 'error'
+                        ? 'Program berhenti dengan error'
+                        : 'Klik "Jalankan" untuk mengeksekusi kode'}
+              </span>
+            </div>
+
+            <span className="font-mono text-[11px] tabular-nums text-slate-500">
+              {elapsedMs > 0 ? `${elapsedMs} ms` : ''}
+            </span>
+          </div>
+        )}
+
+        {/* Main Body: Interactive Terminal Output OR Visualize */}
+        {!showVisualize ? (
+          <div className="ide-scroll flex-1 overflow-auto p-4 font-mono text-[13.5px] leading-relaxed select-text">
+            {outputSegments.map((seg) => (
+              <span
+                key={seg.id}
+                className={`whitespace-pre-wrap break-words ${
+                  seg.kind === 'stderr'
+                    ? 'text-rose-400'
+                    : seg.kind === 'info'
+                      ? 'text-slate-400'
+                      : 'text-slate-100'
+                }`}
+              >
+                {seg.text}
+              </span>
+            ))}
+
+            {/* Inline Interactive input() Prompt Box matching Reference Image 2 */}
+            {status === 'waiting_input' && pendingPrompt !== null && (
+              <form
+                onSubmit={handleSubmitInteractiveInput}
+                className="mt-4 rounded-xl border border-sky-500/35 bg-[#0B1729] p-4 shadow-lg"
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                  <label
+                    htmlFor="interactive-python-input"
+                    className="shrink-0 font-mono text-[13.5px] font-semibold text-amber-300 whitespace-pre-wrap"
+                  >
+                    {pendingPrompt || 'Input:'}
+                  </label>
+                  <input
+                    ref={promptInputRef}
+                    id="interactive-python-input"
+                    type="text"
+                    autoFocus
+                    value={inputValue}
+                    onChange={(e) => setInputValue(e.target.value)}
+                    placeholder="Ketik input lalu tekan Enter..."
+                    className="h-10 w-full flex-1 rounded-lg border border-sky-400/75 bg-[#070C17] px-3.5 font-mono text-sm text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/25"
+                  />
+                </div>
+
+                <div className="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelInteractive}
+                    className="h-8 rounded-lg px-3 text-xs font-semibold text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="h-8 rounded-lg bg-[#0EA5E9] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0284C7]"
+                  >
+                    Kirim Input (Enter)
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div ref={terminalEndRef} />
+          </div>
+        ) : (
+          <div className="ide-scroll flex-1 space-y-4 overflow-auto p-4 select-text">
+            {isDebugging && (
+              <p className="font-mono text-xs text-slate-400">
+                Menyiapkan eksekusi langkah demi langkah...
+              </p>
+            )}
+
+            {!isDebugging && debugResult && (
+              <>
+                {(debugResult.compileError || debugResult.stderr) && (
+                  <pre className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 font-mono text-xs text-rose-300 whitespace-pre-wrap">
+                    {debugResult.compileError || debugResult.stderr}
+                  </pre>
+                )}
+
+                {debugResult.steps.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0F172A] px-3.5 py-2.5">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-200">
+                      Langkah {debugStepIdx + 1} / {debugResult.steps.length}
+                      {currentStep ? ` · Baris ${currentStep.line}` : ''}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={debugStepIdx <= 0}
+                        onClick={() => setDebugStepIdx((i) => Math.max(0, i - 1))}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-700 px-2 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-35"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Mundur</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={debugStepIdx >= debugResult.steps.length - 1}
+                        onClick={() =>
+                          setDebugStepIdx((i) => Math.min(debugResult.steps.length - 1, i + 1))
+                        }
+                        className="inline-flex h-7 items-center gap-1 rounded-md bg-[#0EA5E9] px-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-35"
+                      >
+                        <span>Maju</span>
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={debugStepIdx >= debugResult.steps.length - 1}
+                        onClick={() => setDebugStepIdx(debugResult.steps.length - 1)}
+                        title="Ke langkah terakhir"
+                        className="inline-flex h-7 items-center justify-center rounded-md border border-slate-700 px-2 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-35"
+                      >
+                        <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {currentStep && (
+                  <div className="space-y-4">
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold text-slate-400">
+                        Variabel ({currentStep.funcName || 'global'})
+                      </h3>
+                      {currentStep.locals.length === 0 ? (
+                        <p className="font-mono text-xs text-slate-500">
+                          Belum ada variabel pada langkah ini.
+                        </p>
+                      ) : (
+                        <div className="overflow-hidden rounded-xl border border-slate-800">
+                          <table className="w-full text-left font-mono text-xs">
+                            <thead className="bg-[#0F172A] text-slate-400">
+                              <tr>
+                                <th className="px-3 py-1.5 font-semibold">Nama</th>
+                                <th className="px-3 py-1.5 font-semibold">Tipe</th>
+                                <th className="px-3 py-1.5 font-semibold">Nilai</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/80">
+                              {currentStep.locals.map((v) => {
+                                const changed = prevVarMap.get(v.name) !== v.value;
+                                return (
+                                  <tr
+                                    key={v.name}
+                                    className={changed ? 'bg-sky-500/10' : 'bg-[#070B15]'}
+                                  >
+                                    <td className="px-3 py-1.5 font-semibold text-sky-300">
+                                      {v.name}
+                                    </td>
+                                    <td className="px-3 py-1.5 text-slate-400">{v.type}</td>
+                                    <td className="px-3 py-1.5 text-emerald-300">{v.value}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold text-slate-400">
+                        Output Sampai Langkah Ini
+                      </h3>
+                      <pre className="min-h-[60px] rounded-xl border border-slate-800 bg-[#0B1120] p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+                        {currentStep.stdout || '(belum ada output)'}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Card Footer Bar */}
+        <footer className="shrink-0 border-t border-slate-800/80 bg-[#0B1120] px-4 py-2.5 text-[11px] leading-snug">
+          <p className="font-semibold text-slate-200">
+            Kang Koding Online Compiler · CPython 3.12
+          </p>
+          <p className="mt-0.5 text-slate-400">
+            Mendukung penuh: def, class, dict, set, try/except, math, random, dll.
+          </p>
+        </footer>
+      </section>
+    </div>
+  );
+}

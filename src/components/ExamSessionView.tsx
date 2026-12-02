@@ -1,0 +1,720 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Lock,
+  Maximize2,
+  ShieldAlert,
+  ShieldCheck,
+  UserCheck,
+} from 'lucide-react';
+import { EXAM_PACKAGES } from '../data/curriculum';
+import type {
+  ActiveExamParticipant,
+  AuthSession,
+  CustomLibrary,
+  ExamPackage,
+  ExamSettings,
+  Language,
+} from '../types';
+import CompilerWorkspace from './CompilerWorkspace';
+
+interface ExamSessionViewProps {
+  isFullscreen: boolean;
+  authSession?: AuthSession;
+  examPackages?: ExamPackage[];
+  examSettings?: ExamSettings;
+  onRequestFullscreen: () => Promise<boolean>;
+  onExamActiveChange: (active: boolean) => void;
+  onExitToWelcome: () => void;
+}
+
+interface FinishedExamReport {
+  terminated: boolean;
+  reason: string;
+  score: number;
+  passedCount: number;
+  totalTests: number;
+  participant: ActiveExamParticipant;
+}
+
+export default function ExamSessionView({
+  isFullscreen,
+  authSession,
+  examPackages = EXAM_PACKAGES,
+  examSettings,
+  onRequestFullscreen,
+  onExamActiveChange,
+  onExitToWelcome,
+}: ExamSessionViewProps) {
+  const activePackages = examPackages.length > 0 ? examPackages : EXAM_PACKAGES;
+  const strictTabSwitch = examSettings?.strictTabSwitch ?? true;
+  const autoFullscreen = examSettings?.autoFullscreen ?? true;
+  const blockClipboard = examSettings?.blockClipboard ?? true;
+  const allowDebugInExam = examSettings?.allowDebugInExam ?? true;
+
+  // Pre-exam form state (auto-populated from logged-in student session)
+  const [nisInput, setNisInput] = useState(
+    authSession?.role === 'student' && authSession.nis ? authSession.nis : '2026004',
+  );
+  const [namaInput, setNamaInput] = useState(
+    authSession?.role === 'student' ? authSession.nama : '',
+  );
+  const [kelasInput, setKelasInput] = useState(
+    authSession?.role === 'student' && authSession.kelas ? authSession.kelas : '',
+  );
+  const [verifiedInfo, setVerifiedInfo] = useState<{
+    nis: string;
+    nama: string;
+    kelas: string;
+    status: string;
+  } | null>(
+    authSession?.role === 'student' && authSession.nis
+      ? {
+          nis: authSession.nis,
+          nama: authSession.nama,
+          kelas: authSession.kelas ?? '',
+          status: authSession.examStatus ?? 'Belum Ujian',
+        }
+      : null,
+  );
+  const [verifyError, setVerifyError] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  const [selectedPaketId, setSelectedPaketId] = useState<string>(activePackages[0].id);
+  const [selectedLanguage, setSelectedLanguage] = useState<Language>(
+    authSession?.bahasa ?? 'python',
+  );
+
+  // Refresh latest student status from server when opening exam lobby
+  useEffect(() => {
+    if (authSession?.role !== 'student' || !authSession.nis) return;
+    let active = true;
+    fetch('/api/exam/verify-student', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nis: authSession.nis }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setVerifiedInfo(data);
+        setNamaInput(data.nama);
+        setKelasInput(data.kelas);
+      })
+      .catch(() => {
+        // Keep cached session details if refresh fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [authSession]);
+
+  // Active exam state
+  const [participant, setParticipant] = useState<ActiveExamParticipant | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [violations, setViolations] = useState<number>(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [finishedReport, setFinishedReport] = useState<FinishedExamReport | null>(null);
+
+  // Refs for anti-cheat event listeners so they always see latest state without rebinding flicker
+  const latestCodeRef = useRef<string>('');
+  const latestLibrariesRef = useRef<{
+    enabledLibraries: string[];
+    customLibraries: CustomLibrary[];
+    cppStd: 'c++17' | 'c++20';
+  }>({ enabledLibraries: [], customLibraries: [], cppStd: 'c++17' });
+  const terminatingRef = useRef<boolean>(false);
+  const armedRef = useRef<boolean>(false);
+  const participantRef = useRef<ActiveExamParticipant | null>(null);
+
+  useEffect(() => {
+    participantRef.current = participant;
+    onExamActiveChange(participant !== null && finishedReport === null);
+  }, [participant, finishedReport, onExamActiveChange]);
+
+  const logExamEvent = useCallback(
+    async (
+      part: { nis: string; nama: string; kelas: string },
+      aktivitas: string,
+      tingkat: 'normal' | 'warning' | 'critical',
+      detail: string,
+    ) => {
+      try {
+        await fetch('/api/exam/log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nis: part.nis,
+            nama: part.nama,
+            kelas: part.kelas,
+            aktivitas,
+            tingkat,
+            detail,
+          }),
+        });
+      } catch {
+        // Ignore network errors while recording violation
+      }
+    },
+    [],
+  );
+
+  const finalizeExam = useCallback(
+    async (options: { terminated: boolean; reason: string; code: string; violationCount: number }) => {
+      const part = participantRef.current;
+      if (!part || terminatingRef.current) return;
+      terminatingRef.current = true;
+      armedRef.current = false;
+      setIsSubmitting(true);
+
+      try {
+        const resp = await fetch('/api/exam/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nis: part.nis,
+            nama: part.nama,
+            kelas: part.kelas,
+            language: part.bahasa,
+            code: options.code,
+            paketId: part.paket.id,
+            paketUjian: part.paket.title,
+            terminated: options.terminated,
+            violationReason: options.reason,
+            pelanggaran: options.violationCount,
+            testCases: part.paket.testCases,
+            enabledLibraries: latestLibrariesRef.current.enabledLibraries,
+            customLibraries: latestLibrariesRef.current.customLibraries,
+            cppStd: latestLibrariesRef.current.cppStd,
+          }),
+        });
+
+        const data = (await resp.json()) as {
+          score?: number;
+          passedCount?: number;
+          totalTests?: number;
+        };
+
+        setFinishedReport({
+          terminated: options.terminated,
+          reason: options.reason,
+          score: data.score ?? 0,
+          passedCount: data.passedCount ?? 0,
+          totalTests: data.totalTests ?? part.paket.testCases.length,
+          participant: part,
+        });
+        setParticipant(null);
+      } catch {
+        setFinishedReport({
+          terminated: options.terminated,
+          reason: options.reason,
+          score: 0,
+          passedCount: 0,
+          totalTests: part.paket.testCases.length,
+          participant: part,
+        });
+        setParticipant(null);
+      } finally {
+        setIsSubmitting(false);
+        terminatingRef.current = false;
+      }
+    },
+    [],
+  );
+
+  // Strict Anti-Cheat Listeners (Tab Switch, Window Blur, Fullscreen Exit, DevTools Shortcuts)
+  useEffect(() => {
+    if (!participant || finishedReport) return;
+
+    // Give browser 900ms grace period right after entering fullscreen so initial focus settle doesn't false-trigger
+    const armTimer = window.setTimeout(() => {
+      armedRef.current = true;
+    }, 900);
+
+    const triggerViolationTermination = (eventLabel: string, detail: string) => {
+      if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
+      const part = participantRef.current;
+      setViolations((v) => v + 1);
+      logExamEvent(part, eventLabel, 'critical', detail);
+      if (strictTabSwitch) {
+        finalizeExam({
+          terminated: true,
+          reason: `${eventLabel}: ${detail}`,
+          code: latestCodeRef.current,
+          violationCount: 1,
+        });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        triggerViolationTermination(
+          'Pindah Tab Browser',
+          'Siswa berpindah tab atau meminimalkan jendela peramban selama ujian berlangsung.',
+        );
+      }
+    };
+
+    const handleWindowBlur = () => {
+      triggerViolationTermination(
+        'Kehilangan Fokus Jendela',
+        'Fokus berpindah ke aplikasi atau jendela lain di luar layar ujian.',
+      );
+    };
+
+    const handleFullscreenChange = () => {
+      if (autoFullscreen && !document.fullscreenElement) {
+        triggerViolationTermination(
+          'Keluar Layar Penuh',
+          'Siswa keluar dari mode layar penuh wajib saat sesi ujian masih aktif.',
+        );
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!armedRef.current || !participantRef.current) return;
+      const isDevTools =
+        e.key === 'F12' ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase())) ||
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u');
+
+      if (isDevTools) {
+        e.preventDefault();
+        setViolations((v) => v + 1);
+        logExamEvent(
+          participantRef.current,
+          'Percobaan DevTools / Inspect',
+          'warning',
+          `Tombol terlarang (${e.key}) ditekan saat ujian berlangsung.`,
+        );
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('keydown', handleKeyDown, true);
+
+    return () => {
+      window.clearTimeout(armTimer);
+      armedRef.current = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [participant, finishedReport, logExamEvent, finalizeExam]);
+
+  // Countdown timer during active exam
+  useEffect(() => {
+    if (!participant || finishedReport) return;
+    const interval = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          finalizeExam({
+            terminated: false,
+            reason: 'Waktu ujian habis. Jawaban dikumpulkan otomatis.',
+            code: latestCodeRef.current,
+            violationCount: violations,
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [participant, finishedReport, finalizeExam, violations]);
+
+  const handleVerifyNis = async () => {
+    setVerifyError('');
+    setIsVerifying(true);
+    try {
+      const resp = await fetch('/api/exam/verify-student', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nis: nisInput }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setVerifiedInfo(null);
+        setVerifyError(data.error || 'NIS tidak ditemukan.');
+        return;
+      }
+      setVerifiedInfo(data);
+      setNamaInput(data.nama);
+      setKelasInput(data.kelas);
+      if (data.bahasa === 'python' || data.bahasa === 'cpp') {
+        setSelectedLanguage(data.bahasa);
+      }
+    } catch {
+      setVerifyError('Gagal memeriksa NIS ke server.');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const selectedPaket: ExamPackage =
+    activePackages.find((p) => p.id === selectedPaketId) ?? activePackages[0];
+
+  const handleStartExam = async () => {
+    const finalNis = (verifiedInfo?.nis || nisInput).trim();
+    const finalNama = (verifiedInfo?.nama || namaInput).trim();
+    const finalKelas = (verifiedInfo?.kelas || kelasInput || 'XII IPA 1').trim();
+
+    if (!finalNis || !finalNama) {
+      setVerifyError('Lengkapi NIS dan Nama Lengkap terlebih dahulu (atau klik Cek NIS).');
+      return;
+    }
+
+    if (verifiedInfo?.status === 'Dihentikan (Pelanggaran)') {
+      setVerifyError(
+        'Sesi ujian siswa ini sedang dikunci akibat pelanggaran sebelumnya. Minta admin membuka kunci di Halaman Admin.',
+      );
+      return;
+    }
+
+    if (autoFullscreen) {
+      await onRequestFullscreen();
+    }
+
+    const active: ActiveExamParticipant = {
+      nis: finalNis,
+      nama: finalNama,
+      kelas: finalKelas,
+      paket: selectedPaket,
+      bahasa: selectedLanguage,
+      startedAt: Date.now(),
+      durationSeconds: selectedPaket.durationMinutes * 60,
+    };
+
+    latestCodeRef.current = selectedPaket.starterCode[selectedLanguage];
+    terminatingRef.current = false;
+    setViolations(0);
+    setFinishedReport(null);
+    setSecondsLeft(active.durationSeconds);
+    setParticipant(active);
+
+    logExamEvent(
+      active,
+      'Mulai Ujian',
+      'normal',
+      `Memulai ${selectedPaket.title} (${selectedLanguage === 'python' ? 'Python 3' : 'C++ 17'}) dalam mode layar penuh.`,
+    );
+  };
+
+  // --- STATE 1: FINISHED OR TERMINATED REPORT ---
+  if (finishedReport) {
+    return (
+      <main className="mx-auto max-w-2xl px-6 py-12">
+        <div
+          className={`rounded-xl border bg-white p-8 ${
+            finishedReport.terminated ? 'border-red-300' : 'border-emerald-300'
+          }`}
+        >
+          <div className="flex items-start gap-4">
+            {finishedReport.terminated ? (
+              <ShieldAlert className="h-8 w-8 shrink-0 text-red-600" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-600" aria-hidden="true" />
+            )}
+            <div>
+              <p
+                className={`text-xs font-semibold ${
+                  finishedReport.terminated ? 'text-red-700' : 'text-emerald-700'
+                }`}
+              >
+                {finishedReport.terminated
+                  ? 'Peringatan Integritas Ujian · Sesi Dihentikan Otomatis'
+                  : 'Pengumpulan Berhasil · Ujian Selesai'}
+              </p>
+              <h1 className="mt-1 text-2xl font-bold text-slate-900">
+                {finishedReport.terminated
+                  ? 'Sesi Ujian Anda Telah Dihentikan'
+                  : 'Jawaban Ujian Berhasil Dikumpulkan'}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                {finishedReport.terminated
+                  ? 'Sistem keamanan mendeteksi aktivitas yang melanggar aturan ujian. Editor telah dikunci, kode terakhir Anda disimpan otomatis, dan insiden ini telah dicatat pada Log Aktivitas Pengawas.'
+                  : 'Seluruh kode sumber Anda telah dinilai secara otomatis oleh server dan direkap ke daftar nilai pengajar.'}
+              </p>
+            </div>
+          </div>
+
+          {finishedReport.terminated && (
+            <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+              <strong>Detail Pelanggaran:</strong> {finishedReport.reason}
+            </div>
+          )}
+
+          <div className="mt-6 grid grid-cols-2 gap-4 border-y border-slate-200 py-5 sm:grid-cols-4">
+            <div>
+              <p className="text-xs text-slate-500">Peserta</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">
+                {finishedReport.participant.nama}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">NIS / Kelas</p>
+              <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                {finishedReport.participant.nis} · {finishedReport.participant.kelas}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Kasus Uji Lulus</p>
+              <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                {finishedReport.passedCount} / {finishedReport.totalTests}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Nilai Tersimpan</p>
+              <p className="mt-1 font-mono text-xl font-bold tabular-nums text-blue-700">
+                {finishedReport.score}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFinishedReport(null);
+                setVerifiedInfo(null);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Kembali ke Pendaftaran Ujian
+            </button>
+            <button
+              type="button"
+              onClick={onExitToWelcome}
+              className="rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              Kembali ke Beranda
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // --- STATE 2: ACTIVE EXAM WORKSPACE ---
+  if (participant) {
+    return (
+      <div>
+        {!isFullscreen && (
+          <div className="bg-red-700 px-6 py-2.5 text-center text-xs font-semibold text-white">
+            Layar penuh wajib aktif selama ujian. Klik tombol Layar Penuh di kanan atas segera.
+          </div>
+        )}
+        <CompilerWorkspace
+          mode="exam"
+          examParticipant={participant}
+          examSecondsLeft={secondsLeft}
+          examViolations={violations}
+          examLocked={isSubmitting}
+          blockClipboardInExam={blockClipboard}
+          allowDebugInExam={allowDebugInExam}
+          onCodeChangeForExam={(c) => {
+            latestCodeRef.current = c;
+          }}
+          onLibrariesChangeForExam={(libs) => {
+            latestLibrariesRef.current = libs;
+          }}
+          onClipboardViolation={(action) => {
+            setViolations((v) => v + 1);
+            logExamEvent(participant, 'Pelanggaran Clipboard', 'warning', action);
+          }}
+          onSubmitExam={(code) =>
+            finalizeExam({
+              terminated: false,
+              reason: 'Dikumpulkan oleh peserta',
+              code,
+              violationCount: violations,
+            })
+          }
+          isSubmittingExam={isSubmitting}
+        />
+      </div>
+    );
+  }
+
+  // --- STATE 3: EXAM LOBBY & SECURITY BRIEFING ---
+  return (
+    <main className="mx-auto max-w-[1140px] px-6 py-10">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left: Participant Verification & Package Picker */}
+        <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
+          <p className="text-xs font-semibold text-blue-700">Ujian Berbasis Web · Pengawasan Ketat</p>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
+            Persiapan Masuk Ruang Ujian
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600">
+            Verifikasi identitas siswa menggunakan NIS terdaftar (misal <span className="font-mono font-semibold text-slate-800">2026004</span> atau <span className="font-mono font-semibold text-slate-800">2026006</span>), lalu pilih paket ujian dan bahasa pemrograman.
+          </p>
+
+          <div className="mt-6 space-y-5">
+            <div>
+              <label htmlFor="exam-nis" className="block text-xs font-semibold text-slate-700">
+                Nomor Induk Siswa (NIS)
+              </label>
+              <div className="mt-1.5 flex gap-2">
+                <input
+                  id="exam-nis"
+                  type="text"
+                  value={nisInput}
+                  onChange={(e) => {
+                    setNisInput(e.target.value);
+                    setVerifiedInfo(null);
+                    setVerifyError('');
+                  }}
+                  placeholder="Contoh: 2026004"
+                  className="h-10 flex-1 rounded-lg border border-slate-300 px-3 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+                <button
+                  type="button"
+                  disabled={isVerifying}
+                  onClick={handleVerifyNis}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-4 text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0 hover:bg-slate-100"
+                >
+                  <UserCheck className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                  <span>{isVerifying ? 'Memeriksa...' : 'Cek NIS'}</span>
+                </button>
+              </div>
+            </div>
+
+            {verifiedInfo && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
+                <span className="font-semibold">Terverifikasi:</span> {verifiedInfo.nama} ·{' '}
+                {verifiedInfo.kelas} · Status: <strong>{verifiedInfo.status}</strong>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="exam-nama" className="block text-xs font-semibold text-slate-700">
+                  Nama Lengkap Siswa
+                </label>
+                <input
+                  id="exam-nama"
+                  type="text"
+                  value={namaInput}
+                  onChange={(e) => setNamaInput(e.target.value)}
+                  placeholder="Otomatis terisi setelah Cek NIS"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+              <div>
+                <label htmlFor="exam-kelas" className="block text-xs font-semibold text-slate-700">
+                  Kelas
+                </label>
+                <input
+                  id="exam-kelas"
+                  type="text"
+                  value={kelasInput}
+                  onChange={(e) => setKelasInput(e.target.value)}
+                  placeholder="Contoh: XI IPA 2"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="exam-paket" className="block text-xs font-semibold text-slate-700">
+                Paket Soal Ujian
+              </label>
+              <select
+                id="exam-paket"
+                value={selectedPaketId}
+                onChange={(e) => setSelectedPaketId(e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              >
+                {activePackages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} ({p.grade} · {p.durationMinutes} menit)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-700">Bahasa Pemrograman</span>
+              <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedLanguage('python')}
+                  className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors ${
+                    selectedLanguage === 'python'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Python 3
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLanguage('cpp')}
+                  className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors ${
+                    selectedLanguage === 'cpp'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  C++ 17
+                </button>
+              </div>
+            </div>
+
+            {verifyError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+                {verifyError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleStartExam}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              <span>Aktifkan Layar Penuh & Mulai Ujian</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Right: Strict Anti-Cheat Rules Briefing */}
+        <aside className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5">
+          <div className="flex items-center gap-2.5 text-slate-900">
+            <ShieldCheck className="h-5 w-5 text-blue-700" aria-hidden="true" />
+            <h2 className="text-base font-bold">Sistem Keamanan & Integritas Ujian</h2>
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Untuk menjaga kejujuran akademik di laboratorium komputer sekolah, sistem keamanan berikut aktif otomatis begitu ujian dimulai:
+          </p>
+
+          <ul className="mt-5 space-y-4 text-sm text-slate-700">
+            <li className="flex items-start gap-3">
+              <Maximize2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
+              <span>
+                <strong>Layar Penuh Otomatis:</strong> Peramban langsung masuk mode layar penuh. Keluar dari layar penuh (ESC) sebelum mengumpulkan jawaban dianggap pelanggaran.
+              </span>
+            </li>
+            <li className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+              <span>
+                <strong>Anti Pindah Tab & Fokus:</strong> Berpindah tab, membuka aplikasi lain, atau meminimalkan jendela langsung memicu peringatan dan <strong>menghentikan sesi ujian otomatis</strong>.
+              </span>
+            </li>
+            <li className="flex items-start gap-3">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
+              <span>
+                <strong>Blokir Copy-Paste & DevTools:</strong> Aksi menyalin/menempel kode eksternal, klik kanan, dan pintasan Inspect diblokir serta dicatat di Log Aktivitas Pengawas.
+              </span>
+            </li>
+          </ul>
+        </aside>
+      </div>
+    </main>
+  );
+}
