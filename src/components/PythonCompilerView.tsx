@@ -32,10 +32,7 @@ interface OutputSegment {
   text: string;
 }
 
-const DEFAULT_PYTHON_CODE = `# Kang Koding — Python 3 Compiler
-# Tulis dan jalankan kode Python Anda di sini.
-
-`;
+const DEFAULT_PYTHON_CODE = '';
 
 export default function PythonCompilerView() {
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);

@@ -26,6 +26,7 @@ export default function App() {
   // Student fullscreen + anti-tab-switch lock state
   const [studentLockReason, setStudentLockReason] = useState<string | null>(null);
   const [studentViolations, setStudentViolations] = useState<number>(0);
+  const [studentResetKey, setStudentResetKey] = useState<number>(0);
   const [showTeacherUnlockModal, setShowTeacherUnlockModal] = useState<boolean>(false);
 
   const studentArmedRef = useRef<boolean>(false);
@@ -167,7 +168,8 @@ export default function App() {
       if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
       studentLockedOverlayRef.current = true;
       setStudentViolations((prev) => prev + 1);
-      setStudentLockReason(reason);
+      setStudentResetKey((prev) => prev + 1);
+      setStudentLockReason(`${reason} Isi kode pada compiler telah dikosongkan otomatis.`);
       logStudentViolation(authSession, aktivitas, 'critical', reason);
     };
 
@@ -389,7 +391,7 @@ export default function App() {
           key={
             authSession.role === 'admin'
               ? 'admin-compiler'
-              : `student-compiler-${authSession.nis ?? authSession.nama}`
+              : `student-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`
           }
         />
       )}
