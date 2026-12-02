@@ -164,9 +164,6 @@ export default function App() {
 
     armStudentProtection();
 
-    let blurTimer: number | null = null;
-    let lastInAppPointerAt = 0;
-
     const triggerLock = (aktivitas: string, reason: string) => {
       if (!studentArmedRef.current || studentLockedOverlayRef.current) return;
       studentLockedOverlayRef.current = true;
@@ -176,16 +173,8 @@ export default function App() {
       logStudentViolation(authSession, aktivitas, 'critical', reason);
     };
 
-    const handleInAppPointer = () => {
-      lastInAppPointerAt = Date.now();
-    };
-
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        if (blurTimer !== null) {
-          window.clearTimeout(blurTimer);
-          blurTimer = null;
-        }
         triggerLock(
           'Pindah Tab Browser',
           'Terdeteksi perpindahan tab atau jendela diminimalkan saat sesi Python Compiler berlangsung.',
@@ -193,37 +182,8 @@ export default function App() {
       }
     };
 
-    const handleWindowBlur = () => {
-      if (blurTimer !== null) {
-        window.clearTimeout(blurTimer);
-      }
-      // Verify focus actually left the browser window and wasn't caused by an immediate in-app click/UI shift
-      blurTimer = window.setTimeout(() => {
-        blurTimer = null;
-        const recentlyClickedInFullscreen =
-          Boolean(document.fullscreenElement) && Date.now() - lastInAppPointerAt < 1800;
-        if (!document.hasFocus() && !document.hidden && !recentlyClickedInFullscreen) {
-          triggerLock(
-            'Kehilangan Fokus Jendela',
-            'Fokus berpindah ke aplikasi atau jendela lain di luar Python Compiler.',
-          );
-        }
-      }, 500);
-    };
-
-    const handleWindowFocus = () => {
-      if (blurTimer !== null) {
-        window.clearTimeout(blurTimer);
-        blurTimer = null;
-      }
-    };
-
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement) {
-        if (blurTimer !== null) {
-          window.clearTimeout(blurTimer);
-          blurTimer = null;
-        }
         triggerLock(
           'Keluar Layar Penuh',
           'Anda keluar dari mode layar penuh. Aktifkan kembali layar penuh untuk melanjutkan.',
@@ -259,10 +219,7 @@ export default function App() {
       e.returnValue = '';
     };
 
-    window.addEventListener('pointerdown', handleInAppPointer, true);
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleWindowBlur);
-    window.addEventListener('focus', handleWindowFocus);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown, true);
     document.addEventListener('contextmenu', handleContextMenu);
@@ -272,14 +229,8 @@ export default function App() {
       if (armTimerRef.current !== null) {
         window.clearTimeout(armTimerRef.current);
       }
-      if (blurTimer !== null) {
-        window.clearTimeout(blurTimer);
-      }
       studentArmedRef.current = false;
-      window.removeEventListener('pointerdown', handleInAppPointer, true);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleWindowBlur);
-      window.removeEventListener('focus', handleWindowFocus);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('contextmenu', handleContextMenu);
