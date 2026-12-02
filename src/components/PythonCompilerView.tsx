@@ -209,7 +209,11 @@ export default function PythonCompilerView({
           customLibraries: [],
         }),
       });
-      const data = await resp.json();
+      const data = (await resp.json().catch(() => ({}))) as {
+        fallbackBrowserPython?: boolean;
+        sessionId?: string;
+        error?: string;
+      };
       if (resp.ok && data.fallbackBrowserPython) {
         browserRunnerRef.current = startBrowserPythonInteractive(code, {
           onStdout: (text) => appendSegment('stdout', text),
@@ -756,7 +760,9 @@ export default function PythonCompilerView({
                 {status === 'waiting_input'
                   ? 'Menunggu Input Pengguna (input()):'
                   : status === 'running'
-                    ? 'Menjalankan program...'
+                    ? outputSegments.length === 0
+                      ? 'Menjalankan program (menyiapkan Python 3.12...)'
+                      : 'Menjalankan program...'
                     : status === 'success'
                       ? 'Eksekusi selesai'
                       : status === 'error'
@@ -774,6 +780,13 @@ export default function PythonCompilerView({
         {/* Main Body: Interactive Terminal Output OR Visualize */}
         {!showVisualize ? (
           <div className="ide-scroll flex-1 overflow-auto p-4 font-mono text-[13.5px] leading-relaxed select-text">
+            {status === 'running' && outputSegments.length === 0 && (
+              <div className="flex items-center gap-2 text-xs text-sky-300/90">
+                <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
+                <span>Menyiapkan runtime &amp; mengeksekusi kode Python...</span>
+              </div>
+            )}
+
             {outputSegments.map((seg) => (
               <span
                 key={seg.id}
