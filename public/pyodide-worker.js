@@ -455,7 +455,9 @@ self.onmessage = async (e) => {
       pyodide.globals.set('__kk_source', code);
 
       await pyodide.runPythonAsync(`
-import builtins, sys, traceback
+import builtins, sys, traceback, warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=".*Pyarrow.*")
 
 class _KKStream:
     def __init__(self, fn):
@@ -500,7 +502,9 @@ finally:
       pyodide.globals.set('__kk_source', code);
       pyodide.globals.set('__kk_bps', JSON.stringify(breakpoints || []));
       const jsonOut = await pyodide.runPythonAsync(`
-import io, json, sys, traceback
+import io, json, sys, traceback, warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=".*Pyarrow.*")
 
 _bps = set(json.loads(__kk_bps))
 _steps = []
