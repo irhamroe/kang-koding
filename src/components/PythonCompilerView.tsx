@@ -32,35 +32,9 @@ interface OutputSegment {
   text: string;
 }
 
-const DEFAULT_PYTHON_CODE = `print("==============================")
-print("     PROGRAM PENJUALAN PULSA")
-print("==============================")
+const DEFAULT_PYTHON_CODE = `# Kang Koding — Python 3 Compiler
+# Tulis dan jalankan kode Python Anda di sini.
 
-jumlah_transaksi = int(input("Jumlah transaksi: "))
-
-total_pendapatan = 0
-
-for i in range(jumlah_transaksi):
-    print("\\nTransaksi ke-", i + 1)
-
-    nominal = int(input("Nominal pulsa: "))
-
-    if nominal == 10000:
-        biaya = 2000
-    elif nominal == 20000:
-        biaya = 2000
-    elif nominal == 50000:
-        biaya = 1500
-    elif nominal == 100000:
-        biaya = 1000
-    else:
-        biaya = 2500
-
-    total = nominal + biaya
-    total_pendapatan += total
-    print("Total bayar:", total)
-
-print("\\nTotal pendapatan:", total_pendapatan)
 `;
 
 export default function PythonCompilerView() {

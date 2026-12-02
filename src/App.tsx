@@ -382,7 +382,15 @@ export default function App() {
         />
       )}
 
-      {activeView === 'learn' && <PythonCompilerView />}
+      {activeView === 'learn' && (
+        <PythonCompilerView
+          key={
+            authSession.role === 'admin'
+              ? 'admin-compiler'
+              : `student-compiler-${authSession.nis ?? authSession.nama}`
+          }
+        />
+      )}
 
       {activeView === 'exam' && (
         <ExamSessionView
