@@ -305,8 +305,10 @@ async function ensurePyodide() {
             pyodide.FS.writeFile(filename, content.trimStart());
           }
           await pyodide.runPythonAsync(`
-import os, sys
+import os, sys, warnings
 os.environ["MPLBACKEND"] = "Agg"
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
 if "." not in sys.path:
     sys.path.insert(0, ".")
 `);
@@ -457,7 +459,8 @@ self.onmessage = async (e) => {
       await pyodide.runPythonAsync(`
 import builtins, sys, traceback, warnings
 
-warnings.filterwarnings("ignore", category=DeprecationWarning, message=".*Pyarrow.*")
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
 
 class _KKStream:
     def __init__(self, fn):
@@ -504,7 +507,8 @@ finally:
       const jsonOut = await pyodide.runPythonAsync(`
 import io, json, sys, traceback, warnings
 
-warnings.filterwarnings("ignore", category=DeprecationWarning, message=".*Pyarrow.*")
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
 
 _bps = set(json.loads(__kk_bps))
 _steps = []

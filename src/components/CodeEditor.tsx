@@ -231,9 +231,13 @@ export default function CodeEditor({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (readOnly) return;
 
-    if (blockClipboard && (e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(e.key.toLowerCase())) {
+    if (
+      blockClipboard &&
+      (((e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(e.key.toLowerCase())) ||
+        (e.shiftKey && e.key === 'Insert'))
+    ) {
       e.preventDefault();
-      onClipboardViolation?.(`Shortcut Ctrl+${e.key.toUpperCase()} diblokir saat ujian`);
+      onClipboardViolation?.(`Shortcut ${e.shiftKey ? 'Shift+Insert' : `Ctrl+${e.key.toUpperCase()}`} diblokir saat ujian`);
       return;
     }
 
@@ -384,6 +388,11 @@ export default function CodeEditor({
             if (blockClipboard) {
               e.preventDefault();
               onClipboardViolation?.('Percobaan menempel teks (Paste) saat ujian');
+            }
+          }}
+          onDrop={(e) => {
+            if (blockClipboard) {
+              e.preventDefault();
             }
           }}
           onCopy={(e) => {

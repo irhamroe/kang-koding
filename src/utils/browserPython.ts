@@ -383,7 +383,7 @@ export async function analyzeBrowserPython(code: string): Promise<AnalysisResult
 
 function getPyodideWorker(): Worker {
   if (!sharedPyodideWorker) {
-    sharedPyodideWorker = new Worker('/pyodide-worker.js');
+    sharedPyodideWorker = new Worker('/pyodide-worker.js?v=3');
   }
   return sharedPyodideWorker;
 }

@@ -280,6 +280,14 @@ export default function App() {
       }
 
       const key = e.key.toLowerCase();
+      const isBlockedPaste =
+        ((e.ctrlKey || e.metaKey) && key === 'v') || (e.shiftKey && e.key === 'Insert');
+      if (isBlockedPaste) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
       const isBlockedShortcut =
         e.key === 'F12' ||
         ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(key)) ||
@@ -304,6 +312,16 @@ export default function App() {
 
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
+      e.stopPropagation();
+    };
+
+    const handlePaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    const handleDrop = (e: DragEvent) => {
+      e.preventDefault();
     };
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -315,7 +333,9 @@ export default function App() {
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('pointerdown', handlePointerDown, true);
-    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('contextmenu', handleContextMenu, true);
+    document.addEventListener('paste', handlePaste, true);
+    document.addEventListener('drop', handleDrop, true);
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
@@ -327,7 +347,9 @@ export default function App() {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('pointerdown', handlePointerDown, true);
-      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('contextmenu', handleContextMenu, true);
+      document.removeEventListener('paste', handlePaste, true);
+      document.removeEventListener('drop', handleDrop, true);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [authSession, armStudentProtection, logStudentViolation]);

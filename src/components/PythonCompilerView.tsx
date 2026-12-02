@@ -575,6 +575,7 @@ export default function PythonCompilerView({
 
   const isActiveExecution = status === 'running' || status === 'waiting_input';
   const isAdminUser = authSession?.role === 'admin';
+  const isStudentUser = authSession?.role === 'student';
 
   return (
     <div className="flex h-[calc(100vh-64px)] w-full flex-col gap-4 bg-[#0B1120] p-3 text-slate-100 lg:flex-row lg:p-4">
@@ -687,6 +688,7 @@ export default function PythonCompilerView({
             activeDebugLine={showVisualize ? (currentStep?.line ?? null) : null}
             editorTheme="dark"
             fontSize={fontSize}
+            blockClipboard={isStudentUser}
             onChange={setCode}
             onToggleBreakpoint={handleToggleBreakpoint}
           />
