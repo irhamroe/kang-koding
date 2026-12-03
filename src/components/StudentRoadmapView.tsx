@@ -1,0 +1,1306 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Code2,
+  Lightbulb,
+  Lock,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Terminal,
+  Trophy,
+  Unlock,
+} from 'lucide-react';
+import { LEARNING_MODULES } from '../data/curriculum';
+import type {
+  AuthSession,
+  LearningModule,
+  RunResult,
+  TestCaseResult,
+  UiPreviewPayload,
+} from '../types';
+import {
+  startBrowserPythonInteractive,
+  type BrowserPythonController,
+  type BrowserUiOptions,
+} from '../utils/browserPython';
+import CodeEditor from './CodeEditor';
+import UiPreviewPanel from './UiPreviewPanel';
+
+interface StudentRoadmapViewProps {
+  authSession: AuthSession;
+  modules: LearningModule[];
+  initialModuleId?: string;
+}
+
+interface OutputSegment {
+  id: number;
+  kind: 'stdout' | 'stderr' | 'info';
+  text: string;
+}
+
+function normalizeOutput(s: string): string {
+  return s
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trim();
+}
+
+function renderMaterialBlocks(text: string) {
+  const segments = text.split(/```(?:python)?\n([\s\S]*?)```/g);
+  return segments.map((part, idx) => {
+    if (idx % 2 === 1) {
+      return (
+        <pre
+          key={idx}
+          className="my-2.5 overflow-x-auto rounded-xl border border-slate-800 bg-[#0B1120] p-3.5 font-mono text-xs leading-relaxed text-sky-200"
+        >
+          {part.trim()}
+        </pre>
+      );
+    }
+    const paragraphs = part
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    return paragraphs.map((para, pIdx) => (
+      <p key={`${idx}-${pIdx}`} className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
+        {para.split(/(`[^`]+`)/g).map((token, tIdx) =>
+          token.startsWith('`') && token.endsWith('`') && token.length > 2 ? (
+            <code
+              key={tIdx}
+              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-blue-800"
+            >
+              {token.slice(1, -1)}
+            </code>
+          ) : (
+            <span key={tIdx}>{token}</span>
+          ),
+        )}
+      </p>
+    ));
+  });
+}
+
+async function runBrowserTestCases(
+  source: string,
+  testCases: LearningModule['testCases'],
+): Promise<RunResult> {
+  const results: TestCaseResult[] = [];
+  let totalMs = 0;
+
+  for (const tc of testCases) {
+    const lines = tc.input ? tc.input.replace(/\r\n/g, '\n').split('\n') : [];
+    let cursor = 0;
+    let out = '';
+    let err = '';
+
+    const single = await new Promise<{ success: boolean; ms: number }>((resolve) => {
+      const ctrl = startBrowserPythonInteractive(source, {
+        onStdout: (txt) => {
+          out += txt;
+        },
+        onStderr: (txt) => {
+          err += txt;
+        },
+        onInputRequest: () => {
+          if (cursor < lines.length) {
+            ctrl.submitInput(lines[cursor++]);
+          } else {
+            err += '\nEOFError: Program meminta input() melebihi data uji.\n';
+            ctrl.stop();
+          }
+        },
+        onDone: (res) => {
+          resolve({ success: res.success && !res.stopped, ms: res.executionTimeMs });
+        },
+      });
+    });
+
+    totalMs += single.ms;
+    const actual = normalizeOutput(out);
+    const expected = normalizeOutput(tc.expectedOutput);
+    const passed = single.success && actual === expected;
+    results.push({
+      id: tc.id,
+      label: tc.label,
+      passed,
+      input: tc.input,
+      expectedOutput: tc.expectedOutput,
+      actualOutput: out.trim() || (err ? err.trim() : '(tidak ada output)'),
+      error: !single.success && err ? err.trim() : undefined,
+    });
+  }
+
+  return {
+    success: results.every((r) => r.passed),
+    stdout: '',
+    stderr: '',
+    executionTimeMs: totalMs,
+    exitCode: results.every((r) => r.passed) ? 0 : 1,
+    testResults: results,
+  };
+}
+
+export default function StudentRoadmapView({
+  authSession,
+  modules,
+  initialModuleId,
+}: StudentRoadmapViewProps) {
+  const studentNis = authSession.nis?.trim() || authSession.nama.trim();
+  const progressStorageKey = `kk_roadmap_done_${studentNis.toLowerCase()}`;
+
+  const [completedIds, setCompletedIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(progressStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((x): x is string => typeof x === 'string');
+        }
+      }
+    } catch {
+      // Ignore storage read failure
+    }
+    return [];
+  });
+
+  const [activeModuleId, setActiveModuleId] = useState<string | null>(initialModuleId ?? null);
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+
+  // Active lesson workspace state
+  const [code, setCode] = useState<string>('');
+  const [showHints, setShowHints] = useState<boolean>(false);
+  const [runStatus, setRunStatus] = useState<
+    'idle' | 'running' | 'waiting_input' | 'success' | 'error'
+  >('idle');
+  const [runDetail, setRunDetail] = useState<string>('');
+  const [outputSegments, setOutputSegments] = useState<OutputSegment[]>([]);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [inputValue, setInputValue] = useState<string>('');
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
+  const [uiPreview, setUiPreview] = useState<UiPreviewPayload | null>(null);
+  const [isUiUpdating, setIsUiUpdating] = useState<boolean>(false);
+  const [isTesting, setIsTesting] = useState<boolean>(false);
+  const [testRunResult, setTestRunResult] = useState<RunResult | null>(null);
+  const [justUnlockedTitle, setJustUnlockedTitle] = useState<string | null>(null);
+
+  const sessionIdRef = useRef<string | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const browserRunnerRef = useRef<BrowserPythonController | null>(null);
+  const useFallbackRef = useRef<boolean>(false);
+  const uiSessionKeyRef = useRef<string>(`roadmap-ui-${Date.now()}`);
+  const segSeqRef = useRef<number>(1);
+  const runStartRef = useRef<number>(0);
+
+  // Sync progress from server on mount
+  useEffect(() => {
+    if (!studentNis) return;
+    let cancelled = false;
+    fetch(`/api/learning/progress?nis=${encodeURIComponent(studentNis)}&_t=${Date.now()}`, {
+      cache: 'no-store',
+    })
+      .then((r) => r.json())
+      .then((data: { completedModules?: string[] }) => {
+        if (cancelled || !Array.isArray(data.completedModules)) return;
+        setCompletedIds((prev) => {
+          const merged = Array.from(new Set([...prev, ...data.completedModules!]));
+          try {
+            window.localStorage.setItem(progressStorageKey, JSON.stringify(merged));
+          } catch {
+            // Ignore storage write error
+          }
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Keep local progress if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [progressStorageKey, studentNis]);
+
+  const completedSet = useMemo(() => new Set(completedIds), [completedIds]);
+
+  const moduleStates = useMemo(() => {
+    let foundCurrent = false;
+    return modules.map((mod, idx) => {
+      const completed = completedSet.has(mod.id);
+      const prevCompleted = idx === 0 || completedSet.has(modules[idx - 1].id);
+      const unlocked = completed || prevCompleted;
+      const isCurrent = unlocked && !completed && !foundCurrent;
+      if (isCurrent) {
+        foundCurrent = true;
+      }
+      return {
+        module: mod,
+        index: idx,
+        completed,
+        unlocked,
+        isCurrent,
+      };
+    });
+  }, [modules, completedSet]);
+
+  const completedCount = useMemo(
+    () => moduleStates.filter((m) => m.completed).length,
+    [moduleStates],
+  );
+  const progressPercent =
+    modules.length > 0 ? Math.round((completedCount / modules.length) * 100) : 0;
+
+  const currentNextModule = useMemo(
+    () => moduleStates.find((m) => m.isCurrent)?.module ?? moduleStates[0]?.module ?? null,
+    [moduleStates],
+  );
+
+  const activeEntry = useMemo(
+    () => moduleStates.find((m) => m.module.id === activeModuleId) ?? null,
+    [moduleStates, activeModuleId],
+  );
+
+  const appendSegment = useCallback((kind: OutputSegment['kind'], text: string) => {
+    if (!text) return;
+    const nextId = segSeqRef.current++;
+    setOutputSegments((prev) => [...prev, { id: nextId, kind, text }]);
+  }, []);
+
+  const closeStream = useCallback(async (stopBackend = false) => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
+    if (browserRunnerRef.current) {
+      browserRunnerRef.current.stop();
+      browserRunnerRef.current = null;
+    }
+    const activeId = sessionIdRef.current;
+    sessionIdRef.current = null;
+    if (stopBackend && activeId) {
+      try {
+        await fetch('/api/compile/interactive/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: activeId }),
+        });
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      void closeStream(true);
+    };
+  }, [closeStream]);
+
+  const openModuleWorkspace = async (modId: string) => {
+    const target = moduleStates.find((m) => m.module.id === modId);
+    if (!target) return;
+    if (!target.unlocked) {
+      const prevTitle = target.index > 0 ? modules[target.index - 1]?.title : 'sebelumnya';
+      setLockedNotice(
+        `Materi "${target.module.title}" masih terkunci. Selesaikan tugas pada "${prevTitle}" terlebih dahulu.`,
+      );
+      return;
+    }
+
+    await closeStream(true);
+    setLockedNotice(null);
+    setJustUnlockedTitle(null);
+    setShowHints(false);
+    setOutputSegments([]);
+    setUiPreview(null);
+    setPendingPrompt(null);
+    setRunStatus('idle');
+    setTestRunResult(null);
+
+    const draftKey = `kk_roadmap_code_${studentNis.toLowerCase()}_${modId}`;
+    let savedCode = '';
+    try {
+      savedCode = window.localStorage.getItem(draftKey) || '';
+    } catch {
+      savedCode = '';
+    }
+    setCode(savedCode || target.module.starterCode.python || '');
+    setActiveModuleId(modId);
+  };
+
+  const handleCodeChange = (nextCode: string) => {
+    setCode(nextCode);
+    if (activeModuleId) {
+      try {
+        window.localStorage.setItem(
+          `kk_roadmap_code_${studentNis.toLowerCase()}_${activeModuleId}`,
+          nextCode,
+        );
+      } catch {
+        // Ignore storage error
+      }
+    }
+  };
+
+  const handleResetStarterCode = () => {
+    if (!activeEntry) return;
+    const starter = activeEntry.module.starterCode.python || '';
+    handleCodeChange(starter);
+    setTestRunResult(null);
+    setJustUnlockedTitle(null);
+  };
+
+  const markModuleCompleted = useCallback(
+    async (mod: LearningModule) => {
+      const modIdx = modules.findIndex((m) => m.id === mod.id);
+      const nextMod = modIdx >= 0 && modIdx + 1 < modules.length ? modules[modIdx + 1] : null;
+
+      setCompletedIds((prev) => {
+        const next = prev.includes(mod.id) ? prev : [...prev, mod.id];
+        try {
+          window.localStorage.setItem(progressStorageKey, JSON.stringify(next));
+        } catch {
+          // Ignore storage error
+        }
+        return next;
+      });
+
+      if (nextMod) {
+        setJustUnlockedTitle(nextMod.title);
+      } else {
+        setJustUnlockedTitle('SEMUA_SELESAI');
+      }
+
+      try {
+        const resp = await fetch('/api/learning/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nis: studentNis,
+            moduleId: mod.id,
+            moduleTitle: mod.title,
+          }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { completedModules?: string[] };
+          if (Array.isArray(data.completedModules)) {
+            setCompletedIds((prev) => {
+              const merged = Array.from(new Set([...prev, ...data.completedModules!]));
+              try {
+                window.localStorage.setItem(progressStorageKey, JSON.stringify(merged));
+              } catch {
+                // Ignore storage error
+              }
+              return merged;
+            });
+          }
+        }
+      } catch {
+        // Keep local completion state cleanly
+      }
+    },
+    [modules, progressStorageKey, studentNis],
+  );
+
+  const runInBrowser = useCallback(
+    (source: string, uiOptions?: BrowserUiOptions) => {
+      browserRunnerRef.current = startBrowserPythonInteractive(
+        source,
+        {
+          onStatus: (msg) => setRunDetail(msg),
+          onStdout: (txt) => appendSegment('stdout', txt),
+          onStderr: (txt) => appendSegment('stderr', txt),
+          onUiRender: (payload) => {
+            setUiPreview(payload);
+            setIsUiUpdating(false);
+          },
+          onInputRequest: (promptText) => {
+            setPendingPrompt(promptText);
+            setInputValue('');
+            setRunStatus('waiting_input');
+          },
+          onDone: (res) => {
+            browserRunnerRef.current = null;
+            setRunDetail('');
+            setIsUiUpdating(false);
+            setPendingPrompt(null);
+            setElapsedMs(res.executionTimeMs);
+            if (res.stopped) {
+              appendSegment('info', '\n[Program dihentikan]\n');
+              setRunStatus('error');
+            } else {
+              setRunStatus(res.success ? 'success' : 'error');
+            }
+          },
+        },
+        uiOptions,
+      );
+    },
+    [appendSegment],
+  );
+
+  const handleRunInteractive = async () => {
+    await closeStream(true);
+    setOutputSegments([]);
+    setUiPreview(null);
+    setIsUiUpdating(false);
+    setTestRunResult(null);
+    uiSessionKeyRef.current = `roadmap-ui-${Date.now()}`;
+    setPendingPrompt(null);
+    setInputValue('');
+    setRunDetail('');
+
+    if (!code.trim()) {
+      appendSegment('stderr', 'Tulis kode Python terlebih dahulu sebelum menekan Jalankan.\n');
+      setRunStatus('error');
+      return;
+    }
+
+    runStartRef.current = Date.now();
+    setElapsedMs(0);
+    setRunStatus('running');
+
+    if (useFallbackRef.current) {
+      runInBrowser(code, { uiSessionKey: uiSessionKeyRef.current, resetUiSession: true });
+      return;
+    }
+
+    try {
+      const resp = await fetch('/api/compile/interactive/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, enabledLibraries: [], customLibraries: [] }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        fallbackBrowserPython?: boolean;
+        sessionId?: string;
+        error?: string;
+      };
+      if (resp.ok && data.fallbackBrowserPython) {
+        useFallbackRef.current = true;
+        runInBrowser(code, { uiSessionKey: uiSessionKeyRef.current, resetUiSession: true });
+        return;
+      }
+      if (!resp.ok || !data.sessionId) {
+        if (resp.status >= 500) {
+          useFallbackRef.current = true;
+          runInBrowser(code, { uiSessionKey: uiSessionKeyRef.current, resetUiSession: true });
+          return;
+        }
+        appendSegment('stderr', data.error || 'Gagal menjalankan kode Python.\n');
+        setRunStatus('error');
+        return;
+      }
+
+      const sessionId = String(data.sessionId);
+      sessionIdRef.current = sessionId;
+      const es = new EventSource(`/api/compile/interactive/stream/${encodeURIComponent(sessionId)}`);
+      eventSourceRef.current = es;
+
+      es.addEventListener('stdout', (ev) => {
+        try {
+          const p = JSON.parse((ev as MessageEvent).data) as { text?: string };
+          if (p.text) appendSegment('stdout', p.text);
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+      es.addEventListener('stderr', (ev) => {
+        try {
+          const p = JSON.parse((ev as MessageEvent).data) as { text?: string };
+          if (p.text) appendSegment('stderr', p.text);
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+      es.addEventListener('ui', (ev) => {
+        try {
+          const p = JSON.parse((ev as MessageEvent).data) as UiPreviewPayload;
+          if (p && Array.isArray(p.components)) {
+            setUiPreview(p);
+            setIsUiUpdating(false);
+          }
+        } catch {
+          // Ignore malformed UI payload
+        }
+      });
+      es.addEventListener('ui_ready', () => {
+        setIsUiUpdating(false);
+        setElapsedMs(Math.max(1, Date.now() - runStartRef.current));
+        setRunStatus('success');
+      });
+      es.addEventListener('input', (ev) => {
+        try {
+          const p = JSON.parse((ev as MessageEvent).data) as { prompt?: string };
+          setPendingPrompt(p.prompt ?? '');
+          setInputValue('');
+          setRunStatus('waiting_input');
+        } catch {
+          // Ignore malformed prompt
+        }
+      });
+      es.addEventListener('done', (ev) => {
+        try {
+          const p = JSON.parse((ev as MessageEvent).data) as {
+            success?: boolean;
+            executionTimeMs?: number;
+          };
+          setElapsedMs(p.executionTimeMs ?? 0);
+          setPendingPrompt(null);
+          setIsUiUpdating(false);
+          setRunStatus(p.success ? 'success' : 'error');
+        } catch {
+          setRunStatus('error');
+        } finally {
+          void closeStream(false);
+        }
+      });
+      es.onerror = () => {
+        setPendingPrompt(null);
+        setIsUiUpdating(false);
+        setRunStatus((prev) => (prev === 'running' || prev === 'waiting_input' ? 'error' : prev));
+        void closeStream(false);
+      };
+    } catch {
+      useFallbackRef.current = true;
+      runInBrowser(code, { uiSessionKey: uiSessionKeyRef.current, resetUiSession: true });
+    }
+  };
+
+  const handleStopRun = async () => {
+    await closeStream(true);
+    setPendingPrompt(null);
+    setIsUiUpdating(false);
+    appendSegment('info', '\n[Program dihentikan]\n');
+    setRunStatus('error');
+  };
+
+  const handleSubmitPrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pendingPrompt === null) return;
+    const val = inputValue;
+    appendSegment('stdout', `${pendingPrompt}${val}\n`);
+    setPendingPrompt(null);
+    setInputValue('');
+    setRunStatus('running');
+
+    if (browserRunnerRef.current) {
+      browserRunnerRef.current.submitInput(val);
+      return;
+    }
+
+    const activeId = sessionIdRef.current;
+    if (!activeId) return;
+    try {
+      await fetch('/api/compile/interactive/input', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: activeId, input: val }),
+      });
+    } catch {
+      appendSegment('stderr', '\nKoneksi ke terminal terputus.\n');
+      setRunStatus('error');
+    }
+  };
+
+  const handleVerifyAndComplete = async () => {
+    if (!activeEntry) return;
+    const mod = activeEntry.module;
+    if (!code.trim()) {
+      setOutputSegments([
+        { id: segSeqRef.current++, kind: 'stderr', text: 'Kode program masih kosong.\n' },
+      ]);
+      setRunStatus('error');
+      return;
+    }
+
+    await closeStream(true);
+    setIsTesting(true);
+    setTestRunResult(null);
+    setJustUnlockedTitle(null);
+
+    try {
+      const testCases = mod.testCases ?? [];
+      if (testCases.length === 0) {
+        const resp = await fetch('/api/compile/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            language: 'python',
+            code,
+            stdin: mod.sampleInput || '',
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as RunResult & {
+          fallbackBrowserPython?: boolean;
+        };
+        const result = data.fallbackBrowserPython
+          ? await runBrowserTestCases(code, [
+              {
+                id: 'run',
+                label: 'Eksekusi Program',
+                input: mod.sampleInput || '',
+                expectedOutput: '',
+              },
+            ])
+          : data;
+
+        if (result.success) {
+          await markModuleCompleted(mod);
+          setTestRunResult({
+            ...result,
+            success: true,
+          });
+        } else {
+          setTestRunResult(result);
+        }
+        return;
+      }
+
+      const resp = await fetch('/api/compile/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          code,
+          stdin: mod.sampleInput || '',
+          testCases,
+        }),
+      });
+      const raw = (await resp.json().catch(() => ({}))) as RunResult & {
+        fallbackBrowserPython?: boolean;
+      };
+      const result = raw.fallbackBrowserPython
+        ? await runBrowserTestCases(code, testCases)
+        : raw;
+
+      setTestRunResult(result);
+      const passedAll =
+        Array.isArray(result.testResults) &&
+        result.testResults.length > 0 &&
+        result.testResults.every((t) => t.passed);
+
+      if (passedAll) {
+        await markModuleCompleted(mod);
+      }
+    } catch {
+      const fallbackResult = await runBrowserTestCases(code, mod.testCases ?? []);
+      setTestRunResult(fallbackResult);
+      if (fallbackResult.success) {
+        await markModuleCompleted(mod);
+      }
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  // ==================== VIEW 1: SEQUENTIAL ROADMAP OVERVIEW ====================
+  if (!activeEntry) {
+    return (
+      <main className="min-h-[calc(100dvh-64px)] w-full bg-[#F8FAFC] px-4 py-6 text-slate-900 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-5xl space-y-6">
+          {/* Progress Header Banner */}
+          <section className="overflow-hidden rounded-2xl border border-blue-200 bg-gradient-to-br from-[#0F2744] via-[#133B6B] to-[#0B66A8] p-6 text-white shadow-lg sm:p-7">
+            <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold tracking-wider text-sky-200 uppercase backdrop-blur">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Roadmap Belajar Mandiri Python</span>
+                </div>
+                <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
+                  Halo, {authSession.nama}!
+                </h1>
+                <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-sky-100/90">
+                  Pelajari setiap materi Python secara berurutan dan selesaikan tugas kodenya untuk membuka kunci tahap berikutnya.
+                </p>
+              </div>
+
+              <div className="shrink-0 rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur md:min-w-[230px]">
+                <div className="flex items-center justify-between text-xs font-semibold text-sky-100">
+                  <span>Progres Roadmap</span>
+                  <span className="font-mono text-white">
+                    {completedCount}/{modules.length} Materi
+                  </span>
+                </div>
+                <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/20">
+                  <div
+                    className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[11px] text-sky-100/90">
+                  <span>{progressPercent}% Selesai</span>
+                  {currentNextModule && completedCount < modules.length ? (
+                    <button
+                      type="button"
+                      onClick={() => openModuleWorkspace(currentNextModule.id)}
+                      className="inline-flex items-center gap-1 font-bold text-emerald-300 hover:text-emerald-200"
+                    >
+                      <span>Lanjut Belajar</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  ) : (
+                    modules.length > 0 && (
+                      <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+                        <Trophy className="h-3.5 w-3.5" />
+                        <span>Tamat!</span>
+                      </span>
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {lockedNotice && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+            >
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+              <span>{lockedNotice}</span>
+            </div>
+          )}
+
+          {/* Vertical Sequential Roadmap Path */}
+          <section aria-label="Daftar Materi Roadmap Python" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-slate-900">
+                Jalur Pembelajaran Berurutan ({modules.length} Tahap)
+              </h2>
+              <span className="text-xs text-slate-500">
+                Selesaikan seluruh kasus uji pada tiap materi untuk membuka tahap berikutnya
+              </span>
+            </div>
+
+            {modules.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                Belum ada materi belajar yang ditambahkan oleh pengajar/admin.
+              </div>
+            ) : (
+              <div className="relative space-y-4">
+                {moduleStates.map(({ module: mod, index, completed, unlocked, isCurrent }) => {
+                  const prevTitle = index > 0 ? modules[index - 1]?.title : '';
+                  return (
+                    <div
+                      key={mod.id}
+                      className={`relative rounded-2xl border p-5 transition-all ${
+                        completed
+                          ? 'border-emerald-200 bg-white shadow-xs'
+                          : isCurrent
+                            ? 'border-blue-400 bg-white ring-2 ring-blue-500/15 shadow-md'
+                            : 'border-slate-200 bg-slate-50/80 opacity-85'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-4">
+                          {/* Step Node Badge */}
+                          <div
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${
+                              completed
+                                ? 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300'
+                                : isCurrent
+                                  ? 'bg-blue-700 text-white shadow-sm'
+                                  : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {completed ? (
+                              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                            ) : unlocked ? (
+                              <span>{index + 1}</span>
+                            ) : (
+                              <Lock className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                                {mod.grade}
+                              </span>
+                              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                                {mod.topic}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                <Clock className="h-3 w-3" aria-hidden="true" />
+                                {mod.duration}
+                              </span>
+                              {completed ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                  Selesai
+                                </span>
+                              ) : isCurrent ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
+                                  Materi Aktif
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                                  Terkunci
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="mt-2 text-base font-bold text-slate-900">{mod.title}</h3>
+                            <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                              {mod.description}
+                            </p>
+
+                            {!unlocked && prevTitle && (
+                              <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                                <Lock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                <span>Selesaikan &ldquo;{prevTitle}&rdquo; untuk membuka materi ini.</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 sm:pl-4">
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => openModuleWorkspace(mod.id)}
+                              className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold whitespace-nowrap transition-colors sm:w-auto ${
+                                completed
+                                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                  : 'bg-blue-700 text-white shadow-sm hover:bg-blue-800'
+                              }`}
+                            >
+                              {completed ? (
+                                <>
+                                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Pelajari Ulang</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>Mulai Belajar &amp; Kerjakan</span>
+                                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openModuleWorkspace(mod.id)}
+                              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-400 sm:w-auto"
+                            >
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Terkunci</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  // ==================== VIEW 2: MODULE LESSON + TASK + COMPILER ====================
+  const activeMod = activeEntry.module;
+  const activeIdx = activeEntry.index;
+  const nextModule =
+    activeIdx + 1 < modules.length ? modules[activeIdx + 1] : null;
+  const materialContent =
+    activeMod.material?.trim() ||
+    LEARNING_MODULES.find((m) => m.id === activeMod.id)?.material?.trim() ||
+    activeMod.description;
+
+  return (
+    <div className="min-h-[calc(100dvh-64px)] w-full bg-[#F8FAFC] p-3 text-slate-900 sm:p-5">
+      <div className="mx-auto max-w-[1440px] space-y-4">
+        {/* Top Module Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                await closeStream(true);
+                setActiveModuleId(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kembali ke Roadmap</span>
+            </button>
+            <div>
+              <p className="text-[11px] font-bold tracking-wider text-blue-700 uppercase">
+                Materi {activeIdx + 1} dari {modules.length} · {activeMod.topic}
+              </p>
+              <h1 className="text-base font-bold text-slate-900 sm:text-lg">
+                {activeMod.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {activeEntry.completed ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Materi Selesai</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Sedang Dipelajari</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Success / Unlock Celebration Banner */}
+        {justUnlockedTitle && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+                <Award className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-emerald-950">
+                  {justUnlockedTitle === 'SEMUA_SELESAI'
+                    ? 'Selamat! Semua Materi Roadmap Python Telah Diselesaikan!'
+                    : `Hebat! Tugas Lulus & "${justUnlockedTitle}" Kini Terbuka!`}
+                </h2>
+                <p className="mt-0.5 text-xs text-emerald-800">
+                  {justUnlockedTitle === 'SEMUA_SELESAI'
+                    ? 'Anda telah menuntaskan seluruh jalur belajar mandiri Python.'
+                    : 'Anda dapat melanjutkan langsung ke materi berikutnya atau tetap bereksperimen di editor.'}
+                </p>
+              </div>
+            </div>
+            {nextModule && (
+              <button
+                type="button"
+                onClick={() => openModuleWorkspace(nextModule.id)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+              >
+                <span>Lanjut ke Materi Berikutnya</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Main 2-Column Workspace: Left (Material & Task) | Right (Editor & Tests) */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* LEFT: Lesson Material, Objective, Hints & Test Cases */}
+          <aside className="space-y-4 lg:col-span-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-500 uppercase">
+                <BookOpen className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <span>Materi Pembelajaran</span>
+              </div>
+              <div className="mt-3 space-y-2.5">{renderMaterialBlocks(materialContent)}</div>
+
+              <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                <p className="text-xs font-bold tracking-wider text-blue-900 uppercase">
+                  Tugas yang Harus Diselesaikan
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
+                  {activeMod.objective}
+                </p>
+                {activeMod.sampleInput && (
+                  <div className="mt-3 rounded-lg border border-blue-200/80 bg-white p-2.5 font-mono text-xs text-slate-700">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">
+                      Contoh Input:
+                    </span>
+                    <pre className="mt-1 whitespace-pre-wrap">{activeMod.sampleInput}</pre>
+                  </div>
+                )}
+              </div>
+
+              {activeMod.hints.length > 0 && (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <button
+                    type="button"
+                    onClick={() => setShowHints((prev) => !prev)}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100/70"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                      <span>Petunjuk Pengerjaan ({activeMod.hints.length})</span>
+                    </span>
+                    {showHints ? (
+                      <ChevronDown className="h-4 w-4 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    )}
+                  </button>
+                  {showHints && (
+                    <ul className="space-y-1.5 border-t border-slate-200 px-4 py-3 text-xs leading-relaxed text-slate-700 list-disc pl-8">
+                      {activeMod.hints.map((h, i) => (
+                        <li key={i}>{h}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {activeMod.testCases.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-bold tracking-wider text-slate-500 uppercase">
+                    Target Kasus Uji ({activeMod.testCases.length})
+                  </p>
+                  <div className="space-y-2">
+                    {activeMod.testCases.map((tc) => (
+                      <div
+                        key={tc.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                      >
+                        <p className="font-semibold text-slate-800">{tc.label}</p>
+                        <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono text-[11px]">
+                          <div className="rounded bg-white p-2 border border-slate-200">
+                            <span className="block text-[10px] font-sans font-semibold text-slate-400 uppercase">
+                              Input
+                            </span>
+                            <pre className="mt-0.5 whitespace-pre-wrap text-slate-700">
+                              {tc.input || '(kosong)'}
+                            </pre>
+                          </div>
+                          <div className="rounded bg-white p-2 border border-slate-200">
+                            <span className="block text-[10px] font-sans font-semibold text-slate-400 uppercase">
+                              Output Harapan
+                            </span>
+                            <pre className="mt-0.5 whitespace-pre-wrap text-emerald-700">
+                              {tc.expectedOutput}
+                            </pre>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* RIGHT: Code Editor, Actions & Output/Verification */}
+          <section className="flex flex-col gap-4 lg:col-span-7">
+            <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg">
+              {/* Editor Top Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
+                <div className="flex items-center gap-2 font-mono text-xs font-semibold text-slate-200">
+                  <Code2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  <span>latihan.py</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetStarterCode}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 px-3 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Reset Template</span>
+                  </button>
+
+                  {runStatus === 'running' || runStatus === 'waiting_input' ? (
+                    <button
+                      type="button"
+                      onClick={handleStopRun}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <span>Hentikan</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRunInteractive}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3.5 text-xs font-semibold text-white hover:bg-[#0284C7]"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <span>Jalankan</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isTesting}
+                    onClick={handleVerifyAndComplete}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {isTesting
+                        ? 'Menguji Tugas...'
+                        : activeMod.testCases.length > 0
+                          ? 'Uji & Selesaikan Modul'
+                          : 'Tandai Selesai'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-[340px] sm:h-[380px]">
+                <CodeEditor
+                  code={code}
+                  language="python"
+                  diagnostics={[]}
+                  breakpoints={[]}
+                  activeDebugLine={null}
+                  editorTheme="dark"
+                  blockClipboard={false}
+                  onChange={handleCodeChange}
+                  onToggleBreakpoint={() => {}}
+                />
+              </div>
+            </div>
+
+            {/* Interactive Terminal / Test Results Output */}
+            <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg">
+              <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  <Terminal className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  <span>Terminal Output &amp; Hasil Pengujian</span>
+                </div>
+                {elapsedMs > 0 && (
+                  <span className="font-mono text-[11px] text-slate-400">{elapsedMs} ms</span>
+                )}
+              </div>
+
+              <div className="min-h-[160px] max-h-[360px] overflow-y-auto p-4 font-mono text-xs leading-relaxed">
+                {testRunResult && (
+                  <div className="mb-4 space-y-2.5">
+                    {testRunResult.compileError && (
+                      <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
+                        {testRunResult.compileError}
+                      </div>
+                    )}
+                    {testRunResult.stderr && (
+                      <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
+                        {testRunResult.stderr}
+                      </div>
+                    )}
+                    {Array.isArray(testRunResult.testResults) &&
+                      testRunResult.testResults.map((tr) => (
+                        <div
+                          key={tr.id}
+                          className={`rounded-xl border p-3 ${
+                            tr.passed
+                              ? 'border-emerald-500/40 bg-emerald-950/30'
+                              : 'border-rose-500/40 bg-rose-950/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-sans text-xs font-bold text-white">
+                              {tr.label}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-sans text-[10px] font-bold ${
+                                tr.passed
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {tr.passed ? 'LULUS' : 'GAGAL'}
+                            </span>
+                          </div>
+                          {!tr.passed && (
+                            <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
+                              <div className="rounded bg-black/30 p-2">
+                                <span className="block text-slate-400">Output Harapan:</span>
+                                <pre className="mt-0.5 whitespace-pre-wrap text-emerald-300">
+                                  {tr.expectedOutput}
+                                </pre>
+                              </div>
+                              <div className="rounded bg-black/30 p-2">
+                                <span className="block text-slate-400">Output Program Anda:</span>
+                                <pre className="mt-0.5 whitespace-pre-wrap text-rose-300">
+                                  {tr.actualOutput}
+                                </pre>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {uiPreview && (
+                  <div className="mb-3">
+                    <UiPreviewPanel
+                      payload={uiPreview}
+                      isUpdating={isUiUpdating}
+                      onStreamlitAction={() => {}}
+                      onGradioAction={() => {}}
+                    />
+                  </div>
+                )}
+
+                {outputSegments.length > 0 && (
+                  <div className="whitespace-pre-wrap">
+                    {outputSegments.map((seg) => (
+                      <span
+                        key={seg.id}
+                        className={
+                          seg.kind === 'stderr'
+                            ? 'text-rose-400'
+                            : seg.kind === 'info'
+                              ? 'text-slate-400'
+                              : 'text-slate-100'
+                        }
+                      >
+                        {seg.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {pendingPrompt !== null && (
+                  <form
+                    onSubmit={handleSubmitPrompt}
+                    className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2.5"
+                  >
+                    {pendingPrompt && <span className="text-amber-300">{pendingPrompt}</span>}
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inputValue}
+                      onChange={(e) => setInputValue(e.target.value)}
+                      placeholder="Ketik input lalu tekan Enter..."
+                      className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded bg-sky-600 px-3 py-1 font-sans text-[11px] font-semibold text-white hover:bg-sky-700"
+                    >
+                      Kirim
+                    </button>
+                  </form>
+                )}
+
+                {!testRunResult &&
+                  outputSegments.length === 0 &&
+                  !uiPreview &&
+                  pendingPrompt === null && (
+                    <div className="flex items-center gap-2 text-slate-400">
+                      <AlertCircle className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                      <span>
+                        {runDetail ||
+                          'Tekan "Jalankan" untuk mencoba kode, atau "Uji & Selesaikan Modul" untuk membuka materi berikutnya.'}
+                      </span>
+                    </div>
+                  )}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

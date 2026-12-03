@@ -4,6 +4,7 @@ import ExamSessionView from './components/ExamSessionView';
 import LoginView from './components/LoginView';
 import PythonCompilerView from './components/PythonCompilerView';
 import StudentLockOverlay from './components/StudentLockOverlay';
+import StudentRoadmapView from './components/StudentRoadmapView';
 import TopNav from './components/TopNav';
 import WelcomeView from './components/WelcomeView';
 import { EXAM_PACKAGES, LEARNING_MODULES } from './data/curriculum';
@@ -13,7 +14,6 @@ import type {
   AuthSession,
   ExamPackage,
   ExamSettings,
-  Language,
   LearningModule,
 } from './types';
 
@@ -93,15 +93,15 @@ export default function App() {
     kkm: 75,
     defaultSubmissionTitle: 'Praktik Python',
     activeExamQuestion: '',
+    examModeEnabled: false,
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
     allowDebugInExam: true,
   });
 
-  // Selected learning module & language
-  const [learnModuleId, setLearnModuleId] = useState<string>(LEARNING_MODULES[0].id);
-  const [learnLanguage, setLearnLanguage] = useState<Language>('python');
+  // Optional pre-selected learning module
+  const [learnModuleId, setLearnModuleId] = useState<string | undefined>(undefined);
 
   // Admin auth token restored across refreshes from sessionStorage when valid
   const [adminToken, setAdminToken] = useState<string | null>(
@@ -129,6 +129,17 @@ export default function App() {
 
   useEffect(() => {
     refreshPublicConfig();
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshPublicConfig();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
   }, [refreshPublicConfig]);
 
   const requestFullscreen = useCallback(async (): Promise<boolean> => {
@@ -192,7 +203,8 @@ export default function App() {
     };
   }, []);
 
-  const studentLocked = authSession?.role === 'student';
+  const isStudentExamMode = Boolean(examSettings.examModeEnabled);
+  const studentLocked = authSession?.role === 'student' && isStudentExamMode;
 
   const armStudentProtection = useCallback(() => {
     studentArmedRef.current = false;
@@ -238,8 +250,9 @@ export default function App() {
   }, [fullscreenSupported, isFullscreen, studentLockReason]);
 
   useEffect(() => {
-    if (!authSession || authSession.role !== 'student') {
+    if (!authSession || authSession.role !== 'student' || !isStudentExamMode) {
       studentArmedRef.current = false;
+      setStudentLockReason(null);
       return;
     }
 
@@ -411,7 +424,7 @@ export default function App() {
       document.removeEventListener('drop', handleDrop, true);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [authSession, armStudentProtection, fullscreenSupported, logStudentViolation]);
+  }, [authSession, armStudentProtection, fullscreenSupported, isStudentExamMode, logStudentViolation]);
 
   const handleLoginSuccess = (session: AuthSession) => {
     setAuthSession(session);
@@ -426,7 +439,7 @@ export default function App() {
     } else {
       writeStoredAdminSession(null);
       setAdminToken(null);
-      setLearnLanguage('python');
+      setLearnModuleId(undefined);
       setActiveView('learn');
     }
   };
@@ -514,9 +527,10 @@ export default function App() {
   };
 
   const handleStartLearn = async (moduleId?: string) => {
-    if (moduleId) setLearnModuleId(moduleId);
-    setLearnLanguage('python');
-    await requestFullscreen();
+    setLearnModuleId(moduleId);
+    if (isStudentExamMode) {
+      await requestFullscreen();
+    }
     setActiveView('learn');
   };
 
@@ -542,6 +556,7 @@ export default function App() {
           isFullscreen={isFullscreen}
           fullscreenSupported={fullscreenSupported}
           examActive={examActive}
+          examModeEnabled={isStudentExamMode}
           studentLocked={studentLocked}
           violations={studentViolations}
           onNavigate={handleNavigate}
@@ -580,19 +595,27 @@ export default function App() {
         />
       )}
 
-      {activeView === 'learn' && (
-        <PythonCompilerView
-          key={
-            authSession.role === 'admin'
-              ? 'admin-compiler'
-              : `student-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`
-          }
-          authSession={authSession}
-          violations={studentViolations}
-          defaultSubmissionTitle={examSettings.defaultSubmissionTitle}
-          activeExamQuestion={examSettings.activeExamQuestion}
-        />
-      )}
+      {activeView === 'learn' &&
+        (authSession.role === 'student' && !isStudentExamMode ? (
+          <StudentRoadmapView
+            key={`student-roadmap-${authSession.nis ?? authSession.nama}-${studentResetKey}`}
+            authSession={authSession}
+            modules={learningModules}
+            initialModuleId={learnModuleId}
+          />
+        ) : (
+          <PythonCompilerView
+            key={
+              authSession.role === 'admin'
+                ? 'admin-compiler'
+                : `student-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`
+            }
+            authSession={authSession}
+            violations={studentViolations}
+            defaultSubmissionTitle={examSettings.defaultSubmissionTitle}
+            activeExamQuestion={examSettings.activeExamQuestion}
+          />
+        ))}
 
       {activeView === 'exam' && (
         <ExamSessionView

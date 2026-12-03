@@ -21,6 +21,7 @@ export interface StudentRecord {
   paketUjian?: string;
   waktuSelesai?: string;
   kodeTerakhir?: string;
+  completedModules?: string[];
 }
 
 export interface ActivityLogEntry {
@@ -119,6 +120,7 @@ export interface LearningModule {
   topic: string;
   duration: string;
   description: string;
+  material?: string;
   objective: string;
   hints: string[];
   sampleInput: string;
@@ -146,6 +148,7 @@ export interface ExamSettings {
   kkm: number;
   defaultSubmissionTitle?: string;
   activeExamQuestion?: string;
+  examModeEnabled?: boolean;
   autoFullscreen: boolean;
   strictTabSwitch: boolean;
   blockClipboard: boolean;

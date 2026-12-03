@@ -6,6 +6,7 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
   kkm: 75,
   defaultSubmissionTitle: 'Praktik Python',
   activeExamQuestion: '',
+  examModeEnabled: false,
   autoFullscreen: true,
   strictTabSwitch: true,
   blockClipboard: true,
@@ -14,28 +15,98 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
 
 export const DEFAULT_LEARNING_MODULES: LearningModule[] = [
   {
-    id: 'mod-luas-persegi',
-    title: '01. Dasar Variabel & Luas Persegi Panjang',
-    grade: 'Kelas X',
-    topic: 'Input & Operasi Aritmetika',
+    id: 'mod-intro-python',
+    title: '01. Pengenalan Variabel, Input & Output',
+    grade: 'Tahap 1 · Dasar',
+    topic: 'print(), Variabel & input()',
     duration: '15 menit',
     description:
-      'Pelajari cara menerima dua angka dari pengguna (panjang dan lebar), menghitung luas serta keliling, lalu mencetak hasilnya dengan format rapi.',
+      'Langkah pertama memahami Python: menyimpan data teks ke dalam variabel, membaca input pengguna, dan menampilkan kalimat dengan f-string.',
+    material: `Di Python, kita menggunakan fungsi \`print()\` untuk menampilkan teks ke layar dan \`input()\` untuk membaca masukan pengguna.
+
+Variabel dibuat langsung dengan tanda \`=\` tanpa perlu menentukan tipe data:
+
+\`\`\`python
+nama = input()
+print(f"Halo, {nama}! Selamat belajar Python.")
+\`\`\`
+
+Gunakan huruf \`f\` sebelum tanda kutip (\`f"..."\`) agar nilai variabel di dalam \`{ }\` otomatis digabungkan ke dalam kalimat.`,
     objective:
-      'Baca dua bilangan bulat (panjang dan lebar) dari input, lalu cetak luas pada baris pertama dan keliling pada baris kedua.',
+      'Baca satu baris nama siswa dari input(), lalu cetak persis dengan format: "Halo, <nama>! Selamat belajar Python."',
     hints: [
-      'Di Python, gunakan int(input()) untuk membaca bilangan bulat per baris.',
-      'Di C++, gunakan cin >> panjang >> lebar; lalu hitung luas = panjang * lebar.',
-      'Coba pasang breakpoint pada baris perhitungan untuk melihat nilai variabel di panel Debugger.',
+      'Gunakan nama = input().strip() untuk membaca satu baris teks nama.',
+      'Gunakan print(f"Halo, {nama}! Selamat belajar Python.") agar spasi dan tanda baca sesuai.',
+    ],
+    sampleInput: 'Alya',
+    starterCode: {
+      python: `# Tahap 1: Pengenalan Variabel & Output
+nama = input().strip()
+
+# Tulis perintah print menggunakan f-string di bawah ini:
+`,
+      cpp: `#include <iostream>
+#include <string>
+using namespace std;
+
+int main() {
+    string nama;
+    getline(cin, nama);
+    cout << "Halo, " << nama << "! Selamat belajar Python." << endl;
+    return 0;
+}
+`,
+    },
+    testCases: [
+      {
+        id: 't1',
+        label: 'Nama Alya',
+        input: 'Alya',
+        expectedOutput: 'Halo, Alya! Selamat belajar Python.',
+      },
+      {
+        id: 't2',
+        label: 'Nama Budi Santoso',
+        input: 'Budi Santoso',
+        expectedOutput: 'Halo, Budi Santoso! Selamat belajar Python.',
+      },
+    ],
+  },
+  {
+    id: 'mod-luas-persegi',
+    title: '02. Input Angka & Operasi Aritmetika',
+    grade: 'Tahap 2 · Dasar',
+    topic: 'int(input()) & Operator Matematika',
+    duration: '15 menit',
+    description:
+      'Pelajari cara mengonversi input teks menjadi bilangan bulat menggunakan int(), lalu menghitung luas dan keliling persegi panjang.',
+    material: `Semua hasil dari \`input()\` bertipe teks (\`str\`). Untuk menghitung matematika, konversi ke bilangan bulat memakai \`int()\`:
+
+\`\`\`python
+panjang = int(input())
+lebar = int(input())
+luas = panjang * lebar
+\`\`\`
+
+Operator aritmetika dasar di Python:
+- \`+\` penjumlahan, \`-\` pengurangan
+- \`*\` perkalian, \`/\` pembagian desimal, \`//\` pembagian bulat, \`%\` sisa bagi`,
+    objective:
+      'Baca dua bilangan bulat (panjang dan lebar) dari input, lalu cetak "Luas: <luas>" pada baris pertama dan "Keliling: <keliling>" pada baris kedua.',
+    hints: [
+      'Rumus luas = panjang * lebar.',
+      'Rumus keliling = 2 * (panjang + lebar).',
+      'Cetak dua baris menggunakan print(f"Luas: {luas}") dan print(f"Keliling: {keliling}").',
     ],
     sampleInput: '12\n5',
     starterCode: {
-      python: `# Modul 1: Menghitung Luas dan Keliling Persegi Panjang
+      python: `# Tahap 2: Menghitung Luas dan Keliling Persegi Panjang
 panjang = int(input())
 lebar = int(input())
 
-luas = panjang * lebar
-keliling = 2 * (panjang + lebar)
+# Hitung luas dan keliling di bawah ini:
+luas = 0
+keliling = 0
 
 print(f"Luas: {luas}")
 print(f"Keliling: {keliling}")
@@ -64,12 +135,24 @@ int main() {
   },
   {
     id: 'mod-predikat-nilai',
-    title: '02. Percabangan Predikat Nilai Rapor',
-    grade: 'Kelas X',
-    topic: 'Struktur Kondisi if / else',
+    title: '03. Percabangan & Logika Keputusan',
+    grade: 'Tahap 3 · Logika',
+    topic: 'Struktur if / elif / else',
     duration: '20 menit',
     description:
-      'Gunakan percabangan untuk menentukan predikat nilai siswa SMA secara otomatis berdasarkan rentang skor 0 hingga 100.',
+      'Gunakan percabangan untuk menentukan predikat nilai siswa secara otomatis berdasarkan rentang skor 0 hingga 100.',
+    material: `Percabangan di Python memakai \`if\`, \`elif\`, dan \`else\` dengan **indentasi (spasi 4 ketuk)** di dalamnya:
+
+\`\`\`python
+if nilai >= 85:
+    predikat = "A"
+elif nilai >= 75:
+    predikat = "B"
+else:
+    predikat = "C"
+\`\`\`
+
+Python memeriksa kondisi dari atas ke bawah dan langsung masuk ke blok pertama yang bernilai \`True\`.`,
     objective:
       'Terima satu bilangan bulat nilai (0–100). Cetak "A" jika >= 85, "B" jika >= 75, "C" jika >= 65, dan "D" jika di bawah 65.',
     hints: [
@@ -78,17 +161,11 @@ int main() {
     ],
     sampleInput: '82',
     starterCode: {
-      python: `# Modul 2: Menentukan Predikat Nilai Rapor
+      python: `# Tahap 3: Menentukan Predikat Nilai Rapor
 nilai = int(input())
 
-if nilai >= 85:
-    predikat = "A"
-elif nilai >= 75:
-    predikat = "B"
-elif nilai >= 65:
-    predikat = "C"
-else:
-    predikat = "D"
+# Lengkapi logika if / elif / else di bawah ini:
+predikat = ""
 
 print(predikat)
 `,
@@ -125,27 +202,35 @@ int main() {
   },
   {
     id: 'mod-perulangan-genap',
-    title: '03. Perulangan & Jumlah Bilangan Genap',
-    grade: 'Kelas XI',
-    topic: 'Perulangan for & Akumulator',
+    title: '04. Perulangan & Pola Akumulator',
+    grade: 'Tahap 4 · Iterasi',
+    topic: 'Perulangan for & range()',
     duration: '25 menit',
     description:
       'Pahami pola akumulator dalam perulangan untuk menjumlahkan seluruh bilangan genap dari 1 sampai N.',
-    objective:
-      'Baca bilangan bulat positif N. Hitung dan cetak jumlah semua bilangan genap dari 1 sampai N (inklusif).',
-    hints: [
-      'Gunakan operator modulo (% 2 == 0) untuk mengecek bilangan genap.',
-      'Aktifkan Debugger untuk mengamati perubahan variabel total pada setiap iterasi loop!',
-    ],
-    sampleInput: '10',
-    starterCode: {
-      python: `# Modul 3: Menjumlahkan Bilangan Genap dari 1 sampai N
-n = int(input())
-total = 0
+    material: `Untuk mengulang dari \`1\` hingga \`n\`, gunakan \`range(1, n + 1)\`. Operator modulo \`%\` mencari sisa pembagian:
 
+\`\`\`python
+total = 0
 for angka in range(1, n + 1):
     if angka % 2 == 0:
         total += angka
+\`\`\`
+
+Perhatikan bahwa batas akhir \`range(start, stop)\` tidak ikut dihitung, sehingga kita menulis \`n + 1\`.`,
+    objective:
+      'Baca bilangan bulat positif N. Hitung dan cetak jumlah semua bilangan genap dari 1 sampai N (inklusif).',
+    hints: [
+      'Inisialisasi variabel total = 0 sebelum loop for.',
+      'Gunakan syarat if angka % 2 == 0: untuk mengecek bilangan genap.',
+    ],
+    sampleInput: '10',
+    starterCode: {
+      python: `# Tahap 4: Menjumlahkan Bilangan Genap dari 1 sampai N
+n = int(input())
+total = 0
+
+# Tulis perulangan for dari 1 hingga n di bawah ini:
 
 print(total)
 `,
@@ -176,33 +261,35 @@ int main() {
   },
   {
     id: 'mod-statistik-kelas',
-    title: '04. Statistik Nilai Kelas (Maksimum & Rata-Rata)',
-    grade: 'Kelas XI',
-    topic: 'Array / List & Pengolahan Data',
+    title: '05. List & Pengolahan Statistik Data',
+    grade: 'Tahap 5 · Struktur Data',
+    topic: 'List, map() & Nilai Maksimum',
     duration: '30 menit',
     description:
-      'Olah daftar nilai ujian satu kelas untuk menemukan nilai tertinggi dan rata-rata dibulatkan ke bilangan bulat terdekat.',
+      'Olah daftar nilai ujian satu kelas untuk menemukan nilai tertinggi dan rata-rata bulat.',
+    material: `\`list\` menyimpan banyak data dalam satu variabel. Untuk membaca deretan angka dalam satu baris dipisahkan spasi:
+
+\`\`\`python
+daftar_nilai = list(map(int, input().split()))
+\`\`\`
+
+Anda dapat menelusuri setiap elemen list dengan \`for skor in daftar_nilai:\` atau memakai fungsi bawaan seperti \`max(daftar_nilai)\` dan \`sum(daftar_nilai)\`.`,
     objective:
-      'Baris pertama berisi N (jumlah siswa). Baris kedua berisi N bilangan nilai dipisahkan spasi. Cetak "Tertinggi: X" dan "Rata-rata: Y".',
+      'Baris pertama berisi N (jumlah siswa). Baris kedua berisi N bilangan nilai dipisahkan spasi. Cetak "Tertinggi: X" dan "Rata-rata: Y" (pembagian bulat // N).',
     hints: [
-      'Di Python, list(map(int, input().split())) memudahkan pembacaan beberapa angka dalam satu baris.',
-      'Gunakan pembagian integer sesuai format keluaran yang diminta.',
+      'Gunakan list(map(int, input().split())) untuk membaca daftar nilai.',
+      'Gunakan pembagian bulat jumlah // n untuk menghitung rata-rata.',
     ],
     sampleInput: '5\n70 85 90 80 75',
     starterCode: {
-      python: `# Modul 4: Statistik Nilai Ujian Kelas
+      python: `# Tahap 5: Statistik Nilai Ujian Kelas
 n = int(input())
 daftar_nilai = list(map(int, input().split()))
 
-tertinggi = daftar_nilai[0]
-jumlah = 0
+# Hitung nilai tertinggi dan rata-rata bulat di bawah ini:
+tertinggi = 0
+rata_rata = 0
 
-for skor in daftar_nilai:
-    if skor > tertinggi:
-        tertinggi = skor
-    jumlah += skor
-
-rata_rata = jumlah // n
 print(f"Tertinggi: {tertinggi}")
 print(f"Rata-rata: {rata_rata}")
 `,
@@ -248,29 +335,37 @@ int main() {
   },
   {
     id: 'mod-fungsi-faktorial',
-    title: '05. Fungsi & Rekursi Faktorial',
-    grade: 'Kelas XII',
-    topic: 'Fungsi Modular & Rekursi',
+    title: '06. Fungsi Modular (def) & Rekursi',
+    grade: 'Tahap 6 · Modularitas',
+    topic: 'def Fungsi & return',
     duration: '30 menit',
     description:
-      'Susun fungsi faktorial untuk memahami pemanggilan bertingkat (call stack) pada pemrograman terstruktur.',
-    objective:
-      'Baca bilangan bulat non-negatif N (0 <= N <= 12) lalu cetak nilai N! (faktorial).',
-    hints: [
-      'Basis rekursi adalah 0! = 1 dan 1! = 1.',
-      'Jalankan Debugger pada Python untuk melihat tumpukan Call Stack tumbuh setiap kali fungsi memanggil dirinya sendiri.',
-    ],
-    sampleInput: '5',
-    starterCode: {
-      python: `# Modul 5: Menghitung Faktorial dengan Fungsi Rekursif
+      'Susun fungsi terstruktur menggunakan def dan return untuk menghitung nilai faktorial N!.',
+    material: `Fungsi membuat kode rapi dan dapat dipakai ulang. Gunakan kata kunci \`def\` dan \`return\`:
+
+\`\`\`python
 def faktorial(n):
     if n <= 1:
         return 1
     return n * faktorial(n - 1)
+\`\`\`
+
+Setiap fungsi rekursif wajib memiliki kondisi berhenti (*base case*) agar tidak memanggil dirinya tanpa henti.`,
+    objective:
+      'Baca bilangan bulat non-negatif N (0 <= N <= 12), lalu buat fungsi faktorial(n) dan cetak hasil N!.',
+    hints: [
+      'Basis rekursi (atau nilai awal iterasi) adalah 0! = 1 dan 1! = 1.',
+      'Pastikan fungsi mengembalikan nilai dengan return, lalu cetak dengan print().',
+    ],
+    sampleInput: '5',
+    starterCode: {
+      python: `# Tahap 6: Menghitung Faktorial dengan Fungsi
+def faktorial(n):
+    # Lengkapi isi fungsi faktorial di bawah ini:
+    return 1
 
 angka = int(input())
-hasil = faktorial(angka)
-print(hasil)
+print(faktorial(angka))
 `,
       cpp: `#include <iostream>
 using namespace std;
@@ -293,6 +388,80 @@ int main() {
       { id: 't1', label: '5! = 120', input: '5', expectedOutput: '120' },
       { id: 't2', label: '0! = 1', input: '0', expectedOutput: '1' },
       { id: 't3', label: '7! = 5040', input: '7', expectedOutput: '5040' },
+    ],
+  },
+  {
+    id: 'mod-dict-siswa',
+    title: '07. Dictionary & Kamus Data Mapel',
+    grade: 'Tahap 7 · Lanjutan',
+    topic: 'Dictionary (dict) & .get()',
+    duration: '30 menit',
+    description:
+      'Gunakan struktur data dictionary (key-value) untuk menyimpan pasangan nama mata pelajaran dan nilainya, lalu lakukan pencarian data.',
+    material: `\`dict\` (dictionary) memetakan kunci (\`key\`) ke sebuah nilai (\`value\`):
+
+\`\`\`python
+nilai_mapel = {}
+nilai_mapel["Matematika"] = 90
+print(nilai_mapel.get("Fisika", "Tidak ditemukan"))
+\`\`\`
+
+Metode \`.get(kunci, default)\` aman dipakai karena mengembalikan nilai \`default\` jika kunci tidak ada tanpa menimbulkan \`KeyError\`.`,
+    objective:
+      'Baris pertama berisi N. N baris berikutnya masing-masing berisi "<mapel> <nilai>". Baris terakhir berisi nama mapel yang dicari. Cetak nilainya, atau "Tidak ditemukan" jika tidak ada.',
+    hints: [
+      'Gunakan bagian = input().split() lalu simpan data[bagian[0]] = int(bagian[1]).',
+      'Cetak dengan print(data.get(cari, "Tidak ditemukan")).',
+    ],
+    sampleInput: '3\nMatematika 90\nInformatika 95\nFisika 85\nInformatika',
+    starterCode: {
+      python: `# Tahap 7: Kamus Nilai Mata Pelajaran dengan Dictionary
+n = int(input())
+data = {}
+
+for _ in range(n):
+    mapel, skor = input().split()
+    data[mapel] = int(skor)
+
+cari = input().strip()
+# Cetak nilai mapel yang dicari atau "Tidak ditemukan" di bawah ini:
+`,
+      cpp: `#include <iostream>
+#include <map>
+#include <string>
+using namespace std;
+
+int main() {
+    int n;
+    cin >> n;
+    map<string, int> data;
+    for (int i = 0; i < n; i++) {
+        string mapel;
+        int skor;
+        cin >> mapel >> skor;
+        data[mapel] = skor;
+    }
+    string cari;
+    cin >> cari;
+    if (data.count(cari)) cout << data[cari] << endl;
+    else cout << "Tidak ditemukan" << endl;
+    return 0;
+}
+`,
+    },
+    testCases: [
+      {
+        id: 't1',
+        label: 'Mapel Ditemukan',
+        input: '3\nMatematika 90\nInformatika 95\nFisika 85\nInformatika',
+        expectedOutput: '95',
+      },
+      {
+        id: 't2',
+        label: 'Mapel Tidak Ada',
+        input: '2\nMatematika 88\nBiologi 80\nKimia',
+        expectedOutput: 'Tidak ditemukan',
+      },
     ],
   },
 ];

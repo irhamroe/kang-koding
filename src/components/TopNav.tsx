@@ -7,6 +7,7 @@ interface TopNavProps {
   isFullscreen: boolean;
   fullscreenSupported?: boolean;
   examActive: boolean;
+  examModeEnabled?: boolean;
   studentLocked?: boolean;
   violations?: number;
   onNavigate: (view: AppView) => void;
@@ -26,6 +27,7 @@ export default function TopNav({
   isFullscreen,
   fullscreenSupported = true,
   examActive,
+  examModeEnabled = false,
   studentLocked = false,
   violations = 0,
   onNavigate,
@@ -75,6 +77,10 @@ export default function TopNav({
             const disabledDuringExam = examActive && item.id !== 'exam';
             const disabledForStudent = studentLocked && item.id !== 'learn';
             const isDisabled = disabledDuringExam || disabledForStudent;
+            const displayLabel =
+              item.id === 'learn' && authSession.role === 'student' && !examModeEnabled
+                ? 'Roadmap Belajar'
+                : item.label;
             return (
               <button
                 key={item.id}
@@ -89,7 +95,7 @@ export default function TopNav({
                       : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {item.label}
+                {displayLabel}
                 {isActive && (
                   <span
                     aria-hidden="true"

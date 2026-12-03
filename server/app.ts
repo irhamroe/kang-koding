@@ -47,6 +47,7 @@ import {
   listLearningModules,
   listStudents,
   listSubmissions,
+  markStudentModuleCompleted,
   resetAllStudentExamSessions,
   setupInitialTeacherPasscode,
   updateExamSettings,
@@ -570,6 +571,46 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
+  // --- Self-Learning Roadmap Progress Endpoints ---
+  app.get('/api/learning/progress', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
+    if (!nis) {
+      res.json({ completedModules: [] });
+      return;
+    }
+    const student = findStudentByNis(nis);
+    res.json({
+      completedModules: Array.isArray(student?.completedModules)
+        ? student.completedModules
+        : [],
+    });
+  });
+
+  app.post('/api/learning/complete', (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
+    const moduleTitle =
+      typeof req.body?.moduleTitle === 'string' ? req.body.moduleTitle.trim() : moduleId;
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NISN siswa dan ID modul wajib diisi.' });
+      return;
+    }
+    const result = markStudentModuleCompleted(nis, moduleId);
+    if (result.student) {
+      appendActivityLog({
+        nis: result.student.nis,
+        nama: result.student.nama,
+        kelas: result.student.kelas,
+        aktivitas: 'Selesai Modul Roadmap',
+        tingkat: 'normal',
+        detail: `Menyelesaikan modul belajar "${moduleTitle}" (${result.completedModules.length} modul selesai).`,
+      });
+    }
+    res.json({ ok: true, completedModules: result.completedModules });
+  });
+
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
   app.get('/api/submissions/status', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -872,6 +913,10 @@ export async function createApiApp(): Promise<express.Express> {
           ? req.body.duration.trim().slice(0, 30)
           : '20 menit',
       description: description.slice(0, 600),
+      material:
+        typeof req.body?.material === 'string' && req.body.material.trim()
+          ? req.body.material.trim().slice(0, 6000)
+          : undefined,
       objective:
         typeof req.body?.objective === 'string' && req.body.objective.trim()
           ? req.body.objective.trim().slice(0, 600)
@@ -920,6 +965,10 @@ export async function createApiApp(): Promise<express.Express> {
         typeof req.body?.description === 'string'
           ? req.body.description.trim().slice(0, 600)
           : existing.description,
+      material:
+        typeof req.body?.material === 'string'
+          ? req.body.material.trim().slice(0, 6000)
+          : existing.material,
       objective:
         typeof req.body?.objective === 'string'
           ? req.body.objective.trim().slice(0, 600)
@@ -961,6 +1010,7 @@ export async function createApiApp(): Promise<express.Express> {
       kkm: typeof req.body?.kkm === 'number' ? req.body.kkm : Number(req.body?.kkm),
       defaultSubmissionTitle: req.body?.defaultSubmissionTitle,
       activeExamQuestion: req.body?.activeExamQuestion,
+      examModeEnabled: req.body?.examModeEnabled,
       autoFullscreen: req.body?.autoFullscreen,
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,

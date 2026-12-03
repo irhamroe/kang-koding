@@ -536,11 +536,42 @@ export function upsertStudent(input: {
     nilai: input.nilai !== undefined ? input.nilai : null,
     pelanggaran: input.pelanggaran ?? 0,
     status: input.status ?? 'Belum Ujian',
+    completedModules: [],
   };
   store.students.push(created);
   persistStore(store);
   syncStudentToFirestore(created);
   return created;
+}
+
+export function markStudentModuleCompleted(
+  nis: string,
+  moduleId: string,
+): { completedModules: string[]; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const cleanMod = moduleId.trim().slice(0, 120);
+  if (!cleanNis || !cleanMod) {
+    return { completedModules: [], student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { completedModules: [], student: null };
+  }
+  const existing = store.students[idx];
+  const prev = Array.isArray(existing.completedModules) ? existing.completedModules : [];
+  if (prev.includes(cleanMod)) {
+    return { completedModules: prev, student: existing };
+  }
+  const nextCompleted = [...prev, cleanMod];
+  const updated: StudentRecord = {
+    ...existing,
+    completedModules: nextCompleted,
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return { completedModules: nextCompleted, student: updated };
 }
 
 export function bulkUpsertStudents(
@@ -778,6 +809,10 @@ export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings
       typeof partial.activeExamQuestion === 'string'
         ? partial.activeExamQuestion.slice(0, 8000)
         : store.examSettings.activeExamQuestion ?? '',
+    examModeEnabled:
+      typeof partial.examModeEnabled === 'boolean'
+        ? partial.examModeEnabled
+        : Boolean(store.examSettings.examModeEnabled),
     autoFullscreen:
       typeof partial.autoFullscreen === 'boolean'
         ? partial.autoFullscreen

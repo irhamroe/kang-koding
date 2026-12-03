@@ -143,7 +143,9 @@ export default function LoginView({
         return;
       }
 
-      await onRequestFullscreen();
+      if (examSettings?.examModeEnabled) {
+        await onRequestFullscreen();
+      }
 
       onLoginSuccess({
         role: 'student',
