@@ -572,6 +572,9 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
   app.get('/api/submissions/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
     const currentSettings = getExamSettings();
     const defaultSubmissionTitle =

@@ -75,6 +75,7 @@ export default function PythonCompilerView({
   const hasEditedSubmitTitleRef = useRef<boolean>(false);
   const [isSendingAnswer, setIsSendingAnswer] = useState<boolean>(false);
   const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState<boolean>(false);
+  const hasSubmittedRef = useRef<boolean>(false);
   const [submittedInfo, setSubmittedInfo] = useState<{
     judul: string;
     submittedAt: string;
@@ -697,6 +698,50 @@ export default function PythonCompilerView({
     }
   }, [activeExamQuestion]);
 
+  const refreshSubmissionStatus = useCallback(async (): Promise<boolean> => {
+    const studentNis = authSession?.nis?.trim();
+    if (authSession?.role !== 'student' || !studentNis) {
+      hasSubmittedRef.current = false;
+      setHasSubmittedAnswer(false);
+      setSubmittedInfo(null);
+      return false;
+    }
+
+    try {
+      const resp = await fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`, {
+        cache: 'no-store',
+      });
+      if (!resp.ok) return hasSubmittedRef.current;
+      const data = (await resp.json()) as {
+        submitted?: boolean;
+        defaultSubmissionTitle?: string;
+        activeExamQuestion?: string;
+        submission?: { judul: string; submittedAt: string } | null;
+      };
+      if (data.defaultSubmissionTitle) {
+        setAdminExamTitle(data.defaultSubmissionTitle);
+        if (!hasEditedSubmitTitleRef.current) {
+          setSubmitTitle(data.defaultSubmissionTitle);
+        }
+      }
+      if (typeof data.activeExamQuestion === 'string') {
+        setExamQuestionText(data.activeExamQuestion);
+      }
+      if (data.submitted) {
+        hasSubmittedRef.current = true;
+        setHasSubmittedAnswer(true);
+        setSubmittedInfo(data.submission ?? null);
+        return true;
+      }
+      hasSubmittedRef.current = false;
+      setHasSubmittedAnswer(false);
+      setSubmittedInfo(null);
+      return false;
+    } catch {
+      return hasSubmittedRef.current;
+    }
+  }, [authSession?.nis, authSession?.role]);
+
   useEffect(() => {
     const studentNis = authSession?.nis?.trim();
     if (authSession?.role !== 'student' || !studentNis) {
@@ -705,84 +750,43 @@ export default function PythonCompilerView({
       return;
     }
 
-    let cancelled = false;
-    fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`)
-      .then((r) => r.json())
-      .then(
-        (data: {
-          submitted?: boolean;
-          defaultSubmissionTitle?: string;
-          activeExamQuestion?: string;
-          submission?: { judul: string; submittedAt: string } | null;
-        }) => {
-          if (cancelled) return;
-          if (data.defaultSubmissionTitle) {
-            setAdminExamTitle(data.defaultSubmissionTitle);
-            if (!hasEditedSubmitTitleRef.current) {
-              setSubmitTitle(data.defaultSubmissionTitle);
-            }
-          }
-          if (typeof data.activeExamQuestion === 'string') {
-            setExamQuestionText(data.activeExamQuestion);
-          }
-          if (data.submitted) {
-            setHasSubmittedAnswer(true);
-            setSubmittedInfo(data.submission ?? null);
-          } else {
-            setHasSubmittedAnswer(false);
-            setSubmittedInfo(null);
-          }
-        },
-      )
-      .catch(() => {
-        // Ignore transient status lookup error
-      });
+    void refreshSubmissionStatus();
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshSubmissionStatus();
+      }
+    }, 8000);
+
+    const handleFocusSync = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshSubmissionStatus();
+      }
+    };
+    window.addEventListener('focus', handleFocusSync);
+    document.addEventListener('visibilitychange', handleFocusSync);
 
     return () => {
-      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', handleFocusSync);
+      document.removeEventListener('visibilitychange', handleFocusSync);
     };
-  }, [authSession?.nis, authSession?.role]);
+  }, [authSession?.nis, authSession?.role, refreshSubmissionStatus]);
 
-  const handleOpenSubmitModal = () => {
-    if (hasSubmittedAnswer) {
-      setSubmitFeedback({
-        type: 'success',
-        text: submittedInfo
-          ? `Anda sudah mengirimkan jawaban "${submittedInfo.judul}" (${new Date(submittedInfo.submittedAt).toLocaleString('id-ID')}). Setiap siswa hanya dapat mengirim 1 kali.`
-          : 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
-      });
-    } else {
-      setSubmitFeedback(null);
-      const studentNis = authSession?.nis?.trim() ?? '';
-      fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`)
-        .then((r) => r.json())
-        .then(
-          (data: {
-            submitted?: boolean;
-            defaultSubmissionTitle?: string;
-            activeExamQuestion?: string;
-            submission?: { judul: string; submittedAt: string } | null;
-          }) => {
-            if (data.defaultSubmissionTitle) {
-              setAdminExamTitle(data.defaultSubmissionTitle);
-              if (!hasEditedSubmitTitleRef.current) {
-                setSubmitTitle(data.defaultSubmissionTitle);
-              }
-            }
-            if (typeof data.activeExamQuestion === 'string') {
-              setExamQuestionText(data.activeExamQuestion);
-            }
-            if (data.submitted) {
-              setHasSubmittedAnswer(true);
-              setSubmittedInfo(data.submission ?? null);
-            }
-          },
-        )
-        .catch(() => {
-          // Ignore transient status refresh error
-        });
-    }
+  const handleOpenSubmitModal = async () => {
+    setSubmitFeedback(null);
     setShowSubmitModal(true);
+    const currentlySubmitted = await refreshSubmissionStatus();
+    if (currentlySubmitted) {
+      setSubmitFeedback((prev) =>
+        prev?.type === 'success'
+          ? prev
+          : {
+              type: 'success',
+              text: 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
+            },
+      );
+    }
   };
 
   const handleConfirmSubmitAnswer = async (e: React.FormEvent) => {
@@ -830,6 +834,7 @@ export default function PythonCompilerView({
         submission?: { judul?: string; submittedAt?: string };
       };
       if (resp.status === 409 || data.alreadySubmitted) {
+        hasSubmittedRef.current = true;
         setHasSubmittedAnswer(true);
         if (data.submission?.judul && data.submission?.submittedAt) {
           setSubmittedInfo({
@@ -853,6 +858,7 @@ export default function PythonCompilerView({
         return;
       }
 
+      hasSubmittedRef.current = true;
       setHasSubmittedAnswer(true);
       setSubmittedInfo({
         judul: data.submission?.judul || submitTitle.trim() || 'Praktik Python',
@@ -1148,17 +1154,17 @@ export default function PythonCompilerView({
           {!isAdminUser && (
             <button
               type="button"
-              disabled={hasSubmittedAnswer || !code.trim()}
+              disabled={!hasSubmittedAnswer && !code.trim()}
               onClick={handleOpenSubmitModal}
               title={
                 hasSubmittedAnswer
-                  ? 'Jawaban sudah terkirim. Setiap siswa hanya dapat mengirim 1 kali.'
+                  ? 'Jawaban sudah terkirim. Klik untuk cek status terbaru dari guru.'
                   : 'Kirim hasil coding ke guru untuk diperiksa'
               }
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold shadow-sm transition-colors ${
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold shadow-sm transition-colors ${
                 hasSubmittedAnswer
-                  ? 'cursor-not-allowed border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 opacity-85'
-                  : 'cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40'
+                  ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40'
               }`}
             >
               {hasSubmittedAnswer ? (
