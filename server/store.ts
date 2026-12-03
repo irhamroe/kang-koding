@@ -623,6 +623,57 @@ export function unmarkStudentModuleCompleted(
   return { completedModules: nextCompleted, student: updated };
 }
 
+export function getStudentModuleGrade(
+  nis: string,
+  moduleId: string,
+): { grade: number | null; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const cleanMod = moduleId.trim().slice(0, 120);
+  if (!cleanNis || !cleanMod) {
+    return { grade: null, student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { grade: null, student: null };
+  }
+  const existing = store.students[idx];
+  const grade = existing.moduleGrades?.[cleanMod] ?? null;
+  return { grade, student: existing };
+}
+
+export function setStudentModuleGrade(
+  nis: string,
+  moduleId: string,
+  grade: number | null,
+): { grade: number | null; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const cleanMod = moduleId.trim().slice(0, 120);
+  if (!cleanNis || !cleanMod) {
+    return { grade: null, student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { grade: null, student: null };
+  }
+  const existing = store.students[idx];
+  const nextGrades = { ...(existing.moduleGrades ?? {}) };
+  if (grade === null) {
+    delete nextGrades[cleanMod];
+  } else {
+    nextGrades[cleanMod] = Math.max(0, Math.min(100, Math.round(grade)));
+  }
+  const updated: StudentRecord = {
+    ...existing,
+    moduleGrades: nextGrades,
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return { grade: nextGrades[cleanMod] ?? null, student: updated };
+}
+
 export function resetStudentModules(nis: string): { completedModules: string[]; student: StudentRecord | null } {
   const store = ensureStoreLoaded();
   const cleanNis = nis.trim().toLowerCase();

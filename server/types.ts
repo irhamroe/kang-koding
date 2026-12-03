@@ -20,6 +20,7 @@ export interface StudentRecord {
   waktuSelesai?: string;
   kodeTerakhir?: string;
   completedModules?: string[];
+  moduleGrades?: Record<string, number>;
 }
 
 export interface ActivityLogEntry {

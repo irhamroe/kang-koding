@@ -47,7 +47,9 @@ import {
   listLearningModules,
   listStudents,
   listSubmissions,
+  getStudentModuleGrade,
   markStudentModuleCompleted,
+  setStudentModuleGrade,
   unmarkStudentModuleCompleted,
   resetStudentModules,
   resetAllStudentExamSessions,
@@ -716,6 +718,57 @@ export async function createApiApp(): Promise<express.Express> {
       detail: `Admin mereset seluruh progres modul roadmap untuk siswa ${result.student.nama} (${result.student.nis}).`,
     });
     res.json({ ok: true, completedModules: result.completedModules, student: result.student });
+  });
+
+  // --- Admin Roadmap Module Grade Endpoints ---
+
+  app.get('/api/admin/learning/module-grade', requireTeacherAuth, (req, res) => {
+    const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
+    const moduleId = typeof req.query?.moduleId === 'string' ? req.query.moduleId.trim() : '';
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NIS siswa dan ID modul wajib diisi.' });
+      return;
+    }
+    const result = getStudentModuleGrade(nis, moduleId);
+    if (!result.student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    res.json({ ok: true, grade: result.grade, moduleId, nis });
+  });
+
+  app.post('/api/admin/learning/module-grade', requireTeacherAuth, (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
+    const grade =
+      req.body?.grade === null || req.body?.grade === undefined || req.body?.grade === ''
+        ? null
+        : Number(req.body.grade);
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NIS siswa dan ID modul wajib diisi.' });
+      return;
+    }
+    if (grade !== null && (Number.isNaN(grade) || grade < 0 || grade > 100)) {
+      res.status(400).json({ error: 'Nilai harus berupa angka antara 0 sampai 100.' });
+      return;
+    }
+    const moduleTitle = typeof req.body?.moduleTitle === 'string' ? req.body.moduleTitle.trim() : moduleId;
+    const result = setStudentModuleGrade(nis, moduleId, grade);
+    if (!result.student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    appendActivityLog({
+      nis,
+      nama: result.student.nama,
+      kelas: result.student.kelas,
+      aktivitas: 'Nilai Modul Roadmap (Admin)',
+      tingkat: 'normal',
+      detail: grade === null
+        ? `Admin menghapus nilai modul "${moduleTitle}" untuk siswa ${result.student.nama}.`
+        : `Admin memberi nilai ${grade} pada modul "${moduleTitle}" untuk siswa ${result.student.nama}.`,
+    });
+    res.json({ ok: true, grade: result.grade, moduleId, student: result.student });
   });
 
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---

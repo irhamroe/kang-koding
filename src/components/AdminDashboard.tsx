@@ -174,6 +174,8 @@ export default function AdminDashboard({
   const [roadmapClassFilter, setRoadmapClassFilter] = useState('ALL');
   const [inspectingRoadmapStudent, setInspectingRoadmapStudent] = useState<RoadmapProgressEntry | null>(null);
   const [roadmapActionLoading, setRoadmapActionLoading] = useState<Record<string, boolean>>({});
+  const [moduleGradeInput, setModuleGradeInput] = useState<Record<string, string>>({});
+  const [savingModuleGrade, setSavingModuleGrade] = useState<Record<string, boolean>>({});
   const [logSeverityFilter, setLogSeverityFilter] = useState<
     'all' | 'critical' | 'warning' | 'normal'
   >('all');
@@ -1178,6 +1180,13 @@ export default function AdminDashboard({
         setRoadmapProgress((prev) =>
           prev.map((p) => (p.nis === nis ? { ...p, completedModules: [], completedCount: 0, progressPercent: 0 } : p))
         );
+        setModuleGradeInput((prev) => {
+          const next = { ...prev };
+          Object.keys(next).forEach((k) => {
+            if (k.startsWith(`${nis}:`)) delete next[k];
+          });
+          return next;
+        });
         setBanner({ type: 'success', text: `Progres roadmap ${nama} telah direset.` });
       } else {
         setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
@@ -1189,11 +1198,66 @@ export default function AdminDashboard({
     }
   };
 
+  const loadModuleGrade = async (nis: string, moduleId: string) => {
+    if (!token) return;
+    try {
+      const resp = await fetch(`/api/admin/learning/module-grade?nis=${encodeURIComponent(nis)}&moduleId=${encodeURIComponent(moduleId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.grade !== null && data.grade !== undefined) {
+          setModuleGradeInput((prev) => ({ ...prev, [`${nis}:${moduleId}`]: String(data.grade) }));
+        }
+      }
+    } catch {
+      // Ignore grade load failures silently
+    }
+  };
+
+  const handleSaveModuleGrade = async (nis: string, moduleId: string, moduleTitle: string) => {
+    if (!token) return;
+    const key = `${nis}:${moduleId}`;
+    const raw = moduleGradeInput[key];
+    const grade = raw.trim() === '' ? null : Number(raw);
+    if (grade !== null && (Number.isNaN(grade) || grade < 0 || grade > 100)) {
+      setBanner({ type: 'error', text: 'Nilai harus berupa angka antara 0 sampai 100.' });
+      return;
+    }
+    setSavingModuleGrade((prev) => ({ ...prev, [key]: true }));
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/learning/module-grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ nis, moduleId, moduleTitle, grade }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.ok) {
+        setBanner({ type: 'success', text: `Nilai modul "${moduleTitle}" untuk NIS ${nis} berhasil disimpan.` });
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Gagal menyimpan nilai modul.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat menyimpan nilai modul.' });
+    } finally {
+      setSavingModuleGrade((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+
   useEffect(() => {
     if (token) {
       loadRoadmapProgress();
     }
   }, [token, loadRoadmapProgress]);
+
+  useEffect(() => {
+    if (!token || !inspectingRoadmapStudent) return;
+    const { nis, completedModules } = inspectingRoadmapStudent;
+    completedModules.forEach((moduleId) => {
+      loadModuleGrade(nis, moduleId);
+    });
+  }, [token, inspectingRoadmapStudent, loadModuleGrade]);
 
   const handleToggleExamMode = async (nextExamMode: boolean) => {
     if (!token) return;
@@ -3191,6 +3255,7 @@ export default function AdminDashboard({
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600">Modul</th>
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Selesai</th>
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600">Aksi Admin</th>
+                        <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Nilai</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -3200,6 +3265,31 @@ export default function AdminDashboard({
                           <tr key={mod.id} className="hover:bg-slate-50">
                             <td className="px-4 py-3"><div className="font-medium text-slate-900">{mod.title}</div><div className="text-[11px] text-slate-500">{mod.topic} · {mod.duration}</div></td>
                             <td className="px-4 py-3 text-right"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{done ? 'Selesai' : 'Belum'}</span></td>
+                            <td className="px-4 py-3 text-right">
+                              {done ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={moduleGradeInput[`${inspectingRoadmapStudent.nis}:${mod.id}`] ?? ''}
+                                    onChange={(e) => setModuleGradeInput((prev) => ({ ...prev, [`${inspectingRoadmapStudent.nis}:${mod.id}`]: e.target.value }))}
+                                    placeholder="–"
+                                    className="h-7 w-16 rounded border border-slate-300 px-2 text-right text-xs focus:border-blue-500 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveModuleGrade(inspectingRoadmapStudent.nis, mod.id, mod.title)}
+                                    disabled={savingModuleGrade[`${inspectingRoadmapStudent.nis}:${mod.id}`]}
+                                    className="rounded bg-indigo-600 px-2 py-1 text-[10px] text-white disabled:opacity-60 hover:bg-indigo-700"
+                                  >
+                                    Simpan
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400">–</span>
+                              )}
+                            </td>
                             <td className="px-4 py-3 text-right"><button type="button" onClick={() => handleToggleRoadmapModule(inspectingRoadmapStudent.nis, mod.id, mod.title, done)} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${done ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>{done ? 'Buka Kembali' : 'Tandai Selesai'}</button></td>
                           </tr>
                         );
@@ -3212,6 +3302,194 @@ export default function AdminDashboard({
                   <button type="button" onClick={() => { handleResetRoadmapModules(inspectingRoadmapStudent.nis, inspectingRoadmapStudent.nama); setInspectingRoadmapStudent(null); }} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-60"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /><span>Reset Semua Progres</span></button>
                 </div>
               </div>
+            {/* Modul Materi Roadmap (Tambah / Ubah / Hapus) */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-4">
+                <h3 className="text-sm font-bold text-slate-900">Kelola Modul Materi Roadmap</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingModuleId(null);
+                    setModuleDraft(structuredClone(DEFAULT_MODULE_DRAFT));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Tambah Modul</span>
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3">Judul</th>
+                      <th className="px-4 py-3">Topik</th>
+                      <th className="px-4 py-3 text-right">Kelas</th>
+                      <th className="px-4 py-3 text-right">Durasi</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {learningModules.map((mod) => (
+                      <tr key={mod.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{mod.title}</div>
+                          <div className="text-[11px] text-slate-500">{mod.description.slice(0, 80)}{mod.description.length > 80 ? '…' : ''}</div>
+                        </td>
+                        <td className="px-4 py-3">{mod.topic}</td>
+                        <td className="px-4 py-3 text-right">{mod.grade}</td>
+                        <td className="px-4 py-3 text-right">{mod.duration}</td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingModuleId(mod.id);
+                                setModuleDraft({
+                                  title: mod.title,
+                                  grade: mod.grade,
+                                  topic: mod.topic,
+                                  duration: mod.duration,
+                                  description: mod.description,
+                                  material: mod.material ?? '',
+                                  objective: mod.objective,
+                                  hints: mod.hints,
+                                  sampleInput: mod.sampleInput,
+                                  starterCode: mod.starterCode,
+                                  testCases: mod.testCases,
+                                });
+                              }}
+                              className="rounded-md p-1.5 text-blue-600 hover:bg-blue-50 hover:text-blue-800" title="Ubah modul"
+                            >
+                              <Edit3 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteModule(mod.id)}
+                              className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-800" title="Hapus modul"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {learningModules.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500">Belum ada modul materi. Tambahkan modul baru di atas.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            {/* Module Form (Add/Edit) */}
+            {moduleDraft && (
+              <form
+                onSubmit={handleSaveModule}
+                className="mt-6 space-y-4 rounded-xl border border-blue-200 bg-white p-6"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="text-base font-bold text-slate-900">
+                    {editingModuleId ? 'Ubah Modul Materi' : 'Buat Modul Materi Baru'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => { setModuleDraft(null); setEditingModuleId(null); }}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Judul Modul</label>
+                    <input
+                      type="text"
+                      value={moduleDraft.title}
+                      onChange={(e) => setModuleDraft({ ...moduleDraft, title: e.target.value })}
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Kelas</label>
+                    <input
+                      type="text"
+                      value={moduleDraft.grade}
+                      onChange={(e) => setModuleDraft({ ...moduleDraft, grade: e.target.value })}
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Topik</label>
+                    <input
+                      type="text"
+                      value={moduleDraft.topic}
+                      onChange={(e) => setModuleDraft({ ...moduleDraft, topic: e.target.value })}
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Durasi</label>
+                    <input
+                      type="text"
+                      value={moduleDraft.duration}
+                      onChange={(e) => setModuleDraft({ ...moduleDraft, duration: e.target.value })}
+                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Deskripsi</label>
+                  <textarea
+                    rows={3}
+                    value={moduleDraft.description}
+                    onChange={(e) => setModuleDraft({ ...moduleDraft, description: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Tujuan Pembelajaran</label>
+                  <textarea
+                    rows={2}
+                    value={moduleDraft.objective}
+                    onChange={(e) => setModuleDraft({ ...moduleDraft, objective: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Materi (opsional)</label>
+                  <textarea
+                    rows={4}
+                    value={moduleDraft.material ?? ''}
+                    onChange={(e) => setModuleDraft({ ...moduleDraft, material: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => { setModuleDraft(null); setEditingModuleId(null); }}
+                    className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingQuestion}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-70"
+                  >
+                    {savingQuestion ? 'Menyimpan...' : 'Simpan Modul'}
+                  </button>
+                </div>
+              </form>
+            )}
+            </div>
             </div>
           </div>
         )}

@@ -22,6 +22,7 @@ export interface StudentRecord {
   waktuSelesai?: string;
   kodeTerakhir?: string;
   completedModules?: string[];
+  moduleGrades?: Record<string, number>;
 }
 
 export interface ActivityLogEntry {
@@ -204,6 +205,7 @@ export interface RoadmapProgressEntry {
   lastCompletedTitle: string;
   status: ExamStatus;
   nilai: number | null;
+  moduleGrades?: Record<string, number | null>;
 }
 
 export interface CodeSubmission {
