@@ -221,6 +221,12 @@ export default function AdminDashboard({
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
+  const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<
+    | { mode: 'single'; sub: CodeSubmission }
+    | { mode: 'bulk'; count: number }
+    | null
+  >(null);
+  const [deletingSubmission, setDeletingSubmission] = useState(false);
 
   // Settings password change state
   const [savingSettings, setSavingSettings] = useState(false);
@@ -735,42 +741,60 @@ export default function AdminDashboard({
     }
   };
 
-  const handleDeleteSubmission = async (id: string) => {
-    if (!token) return;
+  const handleConfirmDeleteSubmission = async () => {
+    if (!token || !confirmDeleteSubmission) return;
+    setDeletingSubmission(true);
     try {
-      const resp = await fetch(`/api/admin/submissions/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      });
-      if (resp.ok) {
+      if (confirmDeleteSubmission.mode === 'single') {
+        const sub = confirmDeleteSubmission.sub;
+        const resp = await fetch(`/api/admin/submissions/${encodeURIComponent(sub.id)}`, {
+          method: 'DELETE',
+          headers: authHeaders,
+        });
+        if (!resp.ok) {
+          setBanner({ type: 'error', text: 'Gagal menghapus kiriman jawaban.' });
+          return;
+        }
         const data = await resp.json();
         setSubmissions(data.submissions);
-        setSelectedSubmissionIds((prev) => prev.filter((item) => item !== id));
-      }
-    } catch {
-      setBanner({ type: 'error', text: 'Gagal menghapus kiriman jawaban.' });
-    }
-  };
-
-  const handleBulkDeleteSubmissions = async () => {
-    if (!token || selectedSubmissionIds.length === 0) return;
-    try {
-      const resp = await fetch('/api/admin/submissions/bulk-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ ids: selectedSubmissionIds }),
-      });
-      if (resp.ok) {
+        setSelectedSubmissionIds((prev) => prev.filter((item) => item !== sub.id));
+        if (inspectingSubmission?.id === sub.id) {
+          handleCloseInspectSubmission();
+        }
+        setConfirmDeleteSubmission(null);
+        setBanner({
+          type: 'success',
+          text: `Hasil pekerjaan milik ${sub.nama} berhasil dihapus.`,
+        });
+      } else {
+        const resp = await fetch('/api/admin/submissions/bulk-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ ids: selectedSubmissionIds }),
+        });
+        if (!resp.ok) {
+          setBanner({ type: 'error', text: 'Gagal menghapus kiriman terpilih.' });
+          return;
+        }
         const data = await resp.json();
         setSubmissions(data.submissions);
         setSelectedSubmissionIds([]);
+        setConfirmDeleteSubmission(null);
         setBanner({
           type: 'success',
           text: `${data.removedCount ?? 0} kiriman jawaban berhasil dihapus.`,
         });
       }
     } catch {
-      setBanner({ type: 'error', text: 'Gagal menghapus kiriman terpilih.' });
+      setBanner({
+        type: 'error',
+        text:
+          confirmDeleteSubmission.mode === 'single'
+            ? 'Gagal menghapus kiriman jawaban.'
+            : 'Gagal menghapus kiriman terpilih.',
+      });
+    } finally {
+      setDeletingSubmission(false);
     }
   };
 
@@ -1796,7 +1820,13 @@ export default function AdminDashboard({
               <div className="flex flex-wrap items-center gap-2">
                 {selectedSubmissionIds.length > 0 && (
                   <button
-                    onClick={handleBulkDeleteSubmissions}
+                    type="button"
+                    onClick={() =>
+                      setConfirmDeleteSubmission({
+                        mode: 'bulk',
+                        count: selectedSubmissionIds.length,
+                      })
+                    }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1987,7 +2017,10 @@ export default function AdminDashboard({
                                 Periksa &amp; Nilai
                               </button>
                               <button
-                                onClick={() => handleDeleteSubmission(sub.id)}
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDeleteSubmission({ mode: 'single', sub })
+                                }
                                 title="Hapus kiriman"
                                 className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                               >
@@ -4026,6 +4059,74 @@ export default function AdminDashboard({
                     </button>
                   </div>
                 </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Alert Konfirmasi Hapus Hasil Pekerjaan Siswa */}
+        {confirmDeleteSubmission && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-delete-submission-title"
+          >
+            <div className="w-full max-w-md overflow-hidden rounded-2xl border border-red-200 bg-white shadow-2xl">
+              <div className="flex items-start gap-3 border-b border-red-100 bg-red-50/70 px-5 py-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
+                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3
+                    id="confirm-delete-submission-title"
+                    className="text-sm font-bold text-slate-900"
+                  >
+                    Konfirmasi Hapus Hasil Pekerjaan
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    {confirmDeleteSubmission.mode === 'single' ? (
+                      <>
+                        Anda yakin ingin menghapus kiriman jawaban milik{' '}
+                        <span className="font-semibold text-slate-900">
+                          {confirmDeleteSubmission.sub.nama}
+                        </span>{' '}
+                        ({confirmDeleteSubmission.sub.kelas}) untuk judul{' '}
+                        <span className="font-semibold text-slate-900">
+                          &ldquo;{confirmDeleteSubmission.sub.judul}&rdquo;
+                        </span>
+                        ? Tindakan ini tidak dapat dibatalkan.
+                      </>
+                    ) : (
+                      <>
+                        Anda yakin ingin menghapus{' '}
+                        <span className="font-semibold text-slate-900">
+                          {confirmDeleteSubmission.count} hasil pekerjaan siswa
+                        </span>{' '}
+                        yang terpilih secara permanen? Tindakan ini tidak dapat dibatalkan.
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 bg-white px-5 py-3.5">
+                <button
+                  type="button"
+                  disabled={deletingSubmission}
+                  onClick={() => setConfirmDeleteSubmission(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingSubmission}
+                  onClick={handleConfirmDeleteSubmission}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:bg-red-300"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {deletingSubmission ? 'Menghapus...' : 'Ya, Hapus'}
+                </button>
               </div>
             </div>
           </div>
