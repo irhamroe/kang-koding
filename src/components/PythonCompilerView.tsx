@@ -925,7 +925,7 @@ export default function PythonCompilerView({
               </div>
               <div className="shrink-0">
                 <p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
-                  JUDUL UJIAN (TERKUNCI OLEH GURU)
+                  JUDUL UJIAN
                 </p>
                 <div className="mt-1 rounded-xl border border-emerald-300 bg-emerald-100/70 px-4 py-2 text-xs font-bold text-slate-900">
                   {adminExamTitle}
