@@ -190,6 +190,27 @@ const DEFAULT_LOGS: ActivityLogEntry[] = [
   },
 ];
 
+const LEGACY_DEFAULT_MODULE_IDS = new Set([
+  'mod-intro-python',
+  'mod-luas-persegi',
+  'mod-predikat-nilai',
+  'mod-perulangan-genap',
+  'mod-statistik-kelas',
+  'mod-fungsi-faktorial',
+  'mod-dict-siswa',
+]);
+
+function upgradeLegacyModulesIfNeeded(modules: LearningModule[] | undefined): LearningModule[] {
+  if (!Array.isArray(modules) || modules.length === 0) {
+    return structuredClone(DEFAULT_LEARNING_MODULES);
+  }
+  const isAllLegacySeed = modules.every((m) => LEGACY_DEFAULT_MODULE_IDS.has(m.id));
+  if (isAllLegacySeed) {
+    return structuredClone(DEFAULT_LEARNING_MODULES);
+  }
+  return modules;
+}
+
 let cache: StoreData | null = null;
 
 function ensureStoreLoaded(): StoreData {
@@ -207,10 +228,7 @@ function ensureStoreLoaded(): StoreData {
           Array.isArray(parsed.examPackages) && parsed.examPackages.length > 0
             ? parsed.examPackages
             : structuredClone(DEFAULT_EXAM_PACKAGES),
-        learningModules:
-          Array.isArray(parsed.learningModules) && parsed.learningModules.length > 0
-            ? parsed.learningModules
-            : structuredClone(DEFAULT_LEARNING_MODULES),
+        learningModules: upgradeLegacyModulesIfNeeded(parsed.learningModules),
         examSettings: {
           ...DEFAULT_EXAM_SETTINGS,
           ...(parsed.examSettings ?? {}),
@@ -269,6 +287,7 @@ export async function initStore(forceRefresh = false): Promise<{
     const localSeed = ensureStoreLoaded();
     const firebaseData = await initializeFirebaseStore(localSeed);
     if (firebaseData) {
+      firebaseData.learningModules = upgradeLegacyModulesIfNeeded(firebaseData.learningModules);
       cache = firebaseData;
     }
     return getFirebaseStatus();

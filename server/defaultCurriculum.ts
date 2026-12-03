@@ -15,35 +15,38 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
 
 export const DEFAULT_LEARNING_MODULES: LearningModule[] = [
   {
-    id: 'mod-intro-python',
-    title: '01. Pengenalan Variabel, Input & Output',
-    grade: 'Tahap 1 · Dasar',
-    topic: 'print(), Variabel & input()',
+    id: 'mod-variabel-tipe-data',
+    title: '01. Mengenal Variabel dan Tipe Data',
+    grade: 'Tahap 1 · Fondasi',
+    topic: 'Variabel, str, int, float & bool',
     duration: '15 menit',
     description:
-      'Langkah pertama memahami Python: menyimpan data teks ke dalam variabel, membaca input pengguna, dan menampilkan kalimat dengan f-string.',
-    material: `Di Python, kita menggunakan fungsi \`print()\` untuk menampilkan teks ke layar dan \`input()\` untuk membaca masukan pengguna.
-
-Variabel dibuat langsung dengan tanda \`=\` tanpa perlu menentukan tipe data:
+      'Pahami cara menyimpan data ke dalam variabel dan mengenal tipe data dasar di Python seperti teks (str), bilangan bulat (int), desimal (float), dan logika (bool).',
+    material: `Di Python, variabel berfungsi sebagai wadah untuk menyimpan data menggunakan tanda \`=\` tanpa perlu mendeklarasikan tipe datanya terlebih dahulu:
 
 \`\`\`python
-nama = input()
-print(f"Halo, {nama}! Selamat belajar Python.")
+nama = "Alya"       # str (teks)
+umur = 16           # int (bilangan bulat)
+tinggi = 162.5      # float (bilangan desimal)
+status_aktif = True # bool (True atau False)
 \`\`\`
 
-Gunakan huruf \`f\` sebelum tanda kutip (\`f"..."\`) agar nilai variabel di dalam \`{ }\` otomatis digabungkan ke dalam kalimat.`,
+Anda dapat memeriksa tipe data variabel menggunakan fungsi \`type(variabel)\`, dan mengubah teks angka menjadi bilangan bulat memakai \`int()\`.`,
     objective:
-      'Baca satu baris nama siswa dari input(), lalu cetak persis dengan format: "Halo, <nama>! Selamat belajar Python."',
+      'Baca nama (str) di baris pertama dan umur (int) di baris kedua dari input(). Buat variabel status_aktif = True, lalu cetak tepat 3 baris: "Nama: <nama>", "Umur: <umur>", dan "Aktif: True".',
     hints: [
-      'Gunakan nama = input().strip() untuk membaca satu baris teks nama.',
-      'Gunakan print(f"Halo, {nama}! Selamat belajar Python.") agar spasi dan tanda baca sesuai.',
+      'Gunakan nama = input().strip() untuk membaca teks nama.',
+      'Gunakan umur = int(input()) untuk membaca umur sebagai bilangan bulat.',
+      'Cetak dengan print(f"Nama: {nama}"), print(f"Umur: {umur}"), dan print(f"Aktif: {status_aktif}").',
     ],
-    sampleInput: 'Alya',
+    sampleInput: 'Alya\n16',
     starterCode: {
-      python: `# Tahap 1: Pengenalan Variabel & Output
+      python: `# Tahap 1: Mengenal Variabel dan Tipe Data
 nama = input().strip()
+umur = int(input())
+status_aktif = True
 
-# Tulis perintah print menggunakan f-string di bawah ini:
+# Cetak ketiga variabel sesuai format pada tugas di bawah ini:
 `,
       cpp: `#include <iostream>
 #include <string>
@@ -51,8 +54,12 @@ using namespace std;
 
 int main() {
     string nama;
+    int umur;
     getline(cin, nama);
-    cout << "Halo, " << nama << "! Selamat belajar Python." << endl;
+    cin >> umur;
+    cout << "Nama: " << nama << endl;
+    cout << "Umur: " << umur << endl;
+    cout << "Aktif: True" << endl;
     return 0;
 }
 `,
@@ -60,51 +67,110 @@ int main() {
     testCases: [
       {
         id: 't1',
-        label: 'Nama Alya',
-        input: 'Alya',
-        expectedOutput: 'Halo, Alya! Selamat belajar Python.',
+        label: 'Data Alya (16)',
+        input: 'Alya\n16',
+        expectedOutput: 'Nama: Alya\nUmur: 16\nAktif: True',
       },
       {
         id: 't2',
-        label: 'Nama Budi Santoso',
-        input: 'Budi Santoso',
-        expectedOutput: 'Halo, Budi Santoso! Selamat belajar Python.',
+        label: 'Data Bagas (17)',
+        input: 'Bagas\n17',
+        expectedOutput: 'Nama: Bagas\nUmur: 17\nAktif: True',
       },
     ],
   },
   {
-    id: 'mod-luas-persegi',
-    title: '02. Input Angka & Operasi Aritmetika',
+    id: 'mod-input-output',
+    title: '02. Fungsi input dan output di Python',
     grade: 'Tahap 2 · Dasar',
-    topic: 'int(input()) & Operator Matematika',
+    topic: 'input(), print() & f-string',
     duration: '15 menit',
     description:
-      'Pelajari cara mengonversi input teks menjadi bilangan bulat menggunakan int(), lalu menghitung luas dan keliling persegi panjang.',
-    material: `Semua hasil dari \`input()\` bertipe teks (\`str\`). Untuk menghitung matematika, konversi ke bilangan bulat memakai \`int()\`:
+      'Pelajari cara membaca masukan interaktif dari pengguna menggunakan fungsi input() dan menampilkan keluaran yang rapi dengan print() serta f-string.',
+    material: `Fungsi \`input()\` selalu membaca satu baris teks dari pengguna, sedangkan \`print()\` menampilkannya ke layar:
 
 \`\`\`python
-panjang = int(input())
-lebar = int(input())
-luas = panjang * lebar
+nama = input().strip()
+kelas = input().strip()
+print(f"Siswa {nama} berada di kelas {kelas}.")
 \`\`\`
 
-Operator aritmetika dasar di Python:
-- \`+\` penjumlahan, \`-\` pengurangan
-- \`*\` perkalian, \`/\` pembagian desimal, \`//\` pembagian bulat, \`%\` sisa bagi`,
+Tips penting:
+- Gunakan \`.strip()\` agar spasi berlebih di awal atau akhir input ikut terhapus.
+- Pakai \`f"..."\` (*f-string*) untuk menyisipkan variabel langsung ke dalam teks output.`,
     objective:
-      'Baca dua bilangan bulat (panjang dan lebar) dari input, lalu cetak "Luas: <luas>" pada baris pertama dan "Keliling: <keliling>" pada baris kedua.',
+      'Baca nama pada baris pertama dan kelas pada baris kedua dari input(). Cetak tepat satu baris berbunyi: "Siswa <nama> berada di kelas <kelas>."',
     hints: [
-      'Rumus luas = panjang * lebar.',
-      'Rumus keliling = 2 * (panjang + lebar).',
-      'Cetak dua baris menggunakan print(f"Luas: {luas}") dan print(f"Keliling: {keliling}").',
+      'Pastikan titik di akhir kalimat ikut dicetak.',
+      'Gunakan print(f"Siswa {nama} berada di kelas {kelas}.").',
+    ],
+    sampleInput: 'Habibah\nX-9',
+    starterCode: {
+      python: `# Tahap 2: Fungsi input dan output di Python
+nama = input().strip()
+kelas = input().strip()
+
+# Tampilkan kalimat output sesuai tugas di bawah ini:
+`,
+      cpp: `#include <iostream>
+#include <string>
+using namespace std;
+
+int main() {
+    string nama, kelas;
+    getline(cin, nama);
+    getline(cin, kelas);
+    cout << "Siswa " << nama << " berada di kelas " << kelas << "." << endl;
+    return 0;
+}
+`,
+    },
+    testCases: [
+      {
+        id: 't1',
+        label: 'Habibah (X-9)',
+        input: 'Habibah\nX-9',
+        expectedOutput: 'Siswa Habibah berada di kelas X-9.',
+      },
+      {
+        id: 't2',
+        label: 'Dimas (XI-2)',
+        input: 'Dimas\nXI-2',
+        expectedOutput: 'Siswa Dimas berada di kelas XI-2.',
+      },
+    ],
+  },
+  {
+    id: 'mod-operator-python',
+    title: '03. Operator di Python',
+    grade: 'Tahap 3 · Dasar',
+    topic: 'Operator Aritmetika & Perbandingan',
+    duration: '20 menit',
+    description:
+      'Kuasai penggunaan operator aritmetika (+, -, *, /, //, %, **) dan ekspresi perhitungan matematis di Python.',
+    material: `Python menyediakan operator aritmetika untuk mengolah data angka:
+
+- \`+\` Penjumlahan, \`-\` Pengurangan, \`*\` Perkalian
+- \`/\` Pembagian desimal, \`//\` Pembagian bulat, \`%\` Sisa bagi (modulo), \`**\` Pangkat
+
+Contoh menghitung luas dan keliling:
+\`\`\`python
+luas = panjang * lebar
+keliling = 2 * (panjang + lebar)
+\`\`\``,
+    objective:
+      'Baca dua bilangan bulat (panjang dan lebar) dari input(), hitung luas dan kelilingnya, lalu cetak "Luas: <luas>" pada baris pertama dan "Keliling: <keliling>" pada baris kedua.',
+    hints: [
+      'Gunakan tanda kurung pada 2 * (panjang + lebar) agar penjumlahan dikerjakan lebih dulu.',
+      'Pastikan panjang dan lebar sudah dikonversi dengan int(input()).',
     ],
     sampleInput: '12\n5',
     starterCode: {
-      python: `# Tahap 2: Menghitung Luas dan Keliling Persegi Panjang
+      python: `# Tahap 3: Operator di Python
 panjang = int(input())
 lebar = int(input())
 
-# Hitung luas dan keliling di bawah ini:
+# Hitung luas dan keliling menggunakan operator aritmetika:
 luas = 0
 keliling = 0
 
@@ -134,37 +200,39 @@ int main() {
     ],
   },
   {
-    id: 'mod-predikat-nilai',
-    title: '03. Percabangan & Logika Keputusan',
-    grade: 'Tahap 3 · Logika',
-    topic: 'Struktur if / elif / else',
+    id: 'mod-percabangan-python',
+    title: '04. Percabangan di Python',
+    grade: 'Tahap 4 · Logika',
+    topic: 'if / elif / else',
     duration: '20 menit',
     description:
-      'Gunakan percabangan untuk menentukan predikat nilai siswa secara otomatis berdasarkan rentang skor 0 hingga 100.',
-    material: `Percabangan di Python memakai \`if\`, \`elif\`, dan \`else\` dengan **indentasi (spasi 4 ketuk)** di dalamnya:
+      'Gunakan struktur percabangan untuk mengambil keputusan secara otomatis berdasarkan kondisi nilai tertentu.',
+    material: `Percabangan di Python menggunakan kata kunci \`if\`, \`elif\`, dan \`else\` disertai **indentasi (4 spasi)** di dalam setiap bloknya:
 
 \`\`\`python
 if nilai >= 85:
     predikat = "A"
 elif nilai >= 75:
     predikat = "B"
-else:
+elif nilai >= 65:
     predikat = "C"
+else:
+    predikat = "D"
 \`\`\`
 
-Python memeriksa kondisi dari atas ke bawah dan langsung masuk ke blok pertama yang bernilai \`True\`.`,
+Python mengevaluasi syarat dari atas ke bawah dan hanya mengeksekusi cabang pertama yang bernilai \`True\`.`,
     objective:
       'Terima satu bilangan bulat nilai (0–100). Cetak "A" jika >= 85, "B" jika >= 75, "C" jika >= 65, dan "D" jika di bawah 65.',
     hints: [
-      'Periksa kondisi dari rentang tertinggi (>= 85) ke terendah agar logika tidak tumpang tindih.',
-      'Pastikan output hanya huruf kapital predikat (A, B, C, atau D).',
+      'Periksa syarat dari nilai tertinggi (>= 85) ke terendah agar kondisi tidak tertukar.',
+      'Pastikan output hanya satu huruf kapital: A, B, C, atau D.',
     ],
     sampleInput: '82',
     starterCode: {
-      python: `# Tahap 3: Menentukan Predikat Nilai Rapor
+      python: `# Tahap 4: Percabangan di Python
 nilai = int(input())
 
-# Lengkapi logika if / elif / else di bawah ini:
+# Tulis logika if / elif / else di bawah ini:
 predikat = ""
 
 print(predikat)
@@ -201,14 +269,14 @@ int main() {
     ],
   },
   {
-    id: 'mod-perulangan-genap',
-    title: '04. Perulangan & Pola Akumulator',
-    grade: 'Tahap 4 · Iterasi',
-    topic: 'Perulangan for & range()',
+    id: 'mod-perulangan-python',
+    title: '05. Perulangan di Python',
+    grade: 'Tahap 5 · Iterasi',
+    topic: 'for, range() & while',
     duration: '25 menit',
     description:
-      'Pahami pola akumulator dalam perulangan untuk menjumlahkan seluruh bilangan genap dari 1 sampai N.',
-    material: `Untuk mengulang dari \`1\` hingga \`n\`, gunakan \`range(1, n + 1)\`. Operator modulo \`%\` mencari sisa pembagian:
+      'Pelajari cara mengulang blok kode menggunakan for/range dan pola akumulator untuk menjumlahkan bilangan genap dari 1 sampai N.',
+    material: `Untuk mengulang dari \`1\` hingga \`n\`, gunakan \`range(1, n + 1)\`. Kombinasikan dengan operator modulo \`%\` untuk memeriksa bilangan genap:
 
 \`\`\`python
 total = 0
@@ -217,20 +285,20 @@ for angka in range(1, n + 1):
         total += angka
 \`\`\`
 
-Perhatikan bahwa batas akhir \`range(start, stop)\` tidak ikut dihitung, sehingga kita menulis \`n + 1\`.`,
+Ingat bahwa nilai batas atas \`range(awal, batas)\` tidak ikut dihitung, jadi tuliskan \`n + 1\` agar \`n\` ikut diproses.`,
     objective:
       'Baca bilangan bulat positif N. Hitung dan cetak jumlah semua bilangan genap dari 1 sampai N (inklusif).',
     hints: [
-      'Inisialisasi variabel total = 0 sebelum loop for.',
-      'Gunakan syarat if angka % 2 == 0: untuk mengecek bilangan genap.',
+      'Siapkan variabel total = 0 sebelum perulangan dimulai.',
+      'Gunakan kondisi if angka % 2 == 0: di dalam loop for.',
     ],
     sampleInput: '10',
     starterCode: {
-      python: `# Tahap 4: Menjumlahkan Bilangan Genap dari 1 sampai N
+      python: `# Tahap 5: Perulangan di Python
 n = int(input())
 total = 0
 
-# Tulis perulangan for dari 1 hingga n di bawah ini:
+# Tulis perulangan for untuk menjumlahkan bilangan genap 1..n:
 
 print(total)
 `,
@@ -260,33 +328,34 @@ int main() {
     ],
   },
   {
-    id: 'mod-statistik-kelas',
-    title: '05. List & Pengolahan Statistik Data',
-    grade: 'Tahap 5 · Struktur Data',
-    topic: 'List, map() & Nilai Maksimum',
+    id: 'mod-struktur-list',
+    title: '06. Struktur Data List',
+    grade: 'Tahap 6 · Struktur Data',
+    topic: 'List, Indexing & Iterasi Elemen',
     duration: '30 menit',
     description:
-      'Olah daftar nilai ujian satu kelas untuk menemukan nilai tertinggi dan rata-rata bulat.',
-    material: `\`list\` menyimpan banyak data dalam satu variabel. Untuk membaca deretan angka dalam satu baris dipisahkan spasi:
+      'Gunakan struktur data list untuk menyimpan sekumpulan nilai dalam satu variabel, lalu cari nilai tertinggi dan rata-ratanya.',
+    material: `\`list\` memungkinkan penyimpanan banyak elemen berurutan dalam satu variabel:
 
 \`\`\`python
 daftar_nilai = list(map(int, input().split()))
+print(daftar_nilai[0])  # Elemen pertama
 \`\`\`
 
-Anda dapat menelusuri setiap elemen list dengan \`for skor in daftar_nilai:\` atau memakai fungsi bawaan seperti \`max(daftar_nilai)\` dan \`sum(daftar_nilai)\`.`,
+Anda dapat menelusuri setiap elemen list memakai \`for skor in daftar_nilai:\` atau memanfaatkan fungsi \`max(daftar_nilai)\` dan \`sum(daftar_nilai)\`.`,
     objective:
-      'Baris pertama berisi N (jumlah siswa). Baris kedua berisi N bilangan nilai dipisahkan spasi. Cetak "Tertinggi: X" dan "Rata-rata: Y" (pembagian bulat // N).',
+      'Baris pertama berisi N (jumlah data). Baris kedua berisi N bilangan nilai dipisahkan spasi. Cetak "Tertinggi: X" dan "Rata-rata: Y" (pembagian bulat // N).',
     hints: [
-      'Gunakan list(map(int, input().split())) untuk membaca daftar nilai.',
-      'Gunakan pembagian bulat jumlah // n untuk menghitung rata-rata.',
+      'Gunakan max(daftar_nilai) atau bandingkan satu per satu dalam perulangan.',
+      'Gunakan sum(daftar_nilai) // n untuk menghitung rata-rata bilangan bulat.',
     ],
     sampleInput: '5\n70 85 90 80 75',
     starterCode: {
-      python: `# Tahap 5: Statistik Nilai Ujian Kelas
+      python: `# Tahap 6: Struktur Data List
 n = int(input())
 daftar_nilai = list(map(int, input().split()))
 
-# Hitung nilai tertinggi dan rata-rata bulat di bawah ini:
+# Olah list untuk mencari nilai tertinggi dan rata-rata bulat:
 tertinggi = 0
 rata_rata = 0
 
@@ -321,27 +390,27 @@ int main() {
     testCases: [
       {
         id: 't1',
-        label: '5 Siswa',
+        label: '5 Nilai',
         input: '5\n70 85 90 80 75',
         expectedOutput: 'Tertinggi: 90\nRata-rata: 80',
       },
       {
         id: 't2',
-        label: '4 Siswa',
+        label: '4 Nilai',
         input: '4\n60 100 80 80',
         expectedOutput: 'Tertinggi: 100\nRata-rata: 80',
       },
     ],
   },
   {
-    id: 'mod-fungsi-faktorial',
-    title: '06. Fungsi Modular (def) & Rekursi',
-    grade: 'Tahap 6 · Modularitas',
-    topic: 'def Fungsi & return',
+    id: 'mod-fungsi-python',
+    title: '07. Fungsi di Python',
+    grade: 'Tahap 7 · Modularitas',
+    topic: 'def Fungsi, Parameter & return',
     duration: '30 menit',
     description:
-      'Susun fungsi terstruktur menggunakan def dan return untuk menghitung nilai faktorial N!.',
-    material: `Fungsi membuat kode rapi dan dapat dipakai ulang. Gunakan kata kunci \`def\` dan \`return\`:
+      'Bangun fungsi modular sendiri menggunakan def dan return untuk memecah logika perhitungan menjadi blok kode yang rapi.',
+    material: `Fungsi didefinisikan dengan kata kunci \`def\` dan mengembalikan hasil dengan \`return\`:
 
 \`\`\`python
 def faktorial(n):
@@ -350,16 +419,16 @@ def faktorial(n):
     return n * faktorial(n - 1)
 \`\`\`
 
-Setiap fungsi rekursif wajib memiliki kondisi berhenti (*base case*) agar tidak memanggil dirinya tanpa henti.`,
+Dengan fungsi, logika program menjadi terstruktur, mudah dibaca, dan dapat dipanggil berulang kali dengan parameter berbeda.`,
     objective:
-      'Baca bilangan bulat non-negatif N (0 <= N <= 12), lalu buat fungsi faktorial(n) dan cetak hasil N!.',
+      'Baca bilangan bulat non-negatif N (0 <= N <= 12). Lengkapi fungsi faktorial(n) menggunakan def & return, lalu cetak hasil N!.',
     hints: [
-      'Basis rekursi (atau nilai awal iterasi) adalah 0! = 1 dan 1! = 1.',
-      'Pastikan fungsi mengembalikan nilai dengan return, lalu cetak dengan print().',
+      'Jika n <= 1, kembalikan 1 karena 0! = 1 dan 1! = 1.',
+      'Untuk n > 1, Anda bisa memakai rekursi (n * faktorial(n - 1)) atau perulangan for.',
     ],
     sampleInput: '5',
     starterCode: {
-      python: `# Tahap 6: Menghitung Faktorial dengan Fungsi
+      python: `# Tahap 7: Fungsi di Python
 def faktorial(n):
     # Lengkapi isi fungsi faktorial di bawah ini:
     return 1
@@ -388,80 +457,6 @@ int main() {
       { id: 't1', label: '5! = 120', input: '5', expectedOutput: '120' },
       { id: 't2', label: '0! = 1', input: '0', expectedOutput: '1' },
       { id: 't3', label: '7! = 5040', input: '7', expectedOutput: '5040' },
-    ],
-  },
-  {
-    id: 'mod-dict-siswa',
-    title: '07. Dictionary & Kamus Data Mapel',
-    grade: 'Tahap 7 · Lanjutan',
-    topic: 'Dictionary (dict) & .get()',
-    duration: '30 menit',
-    description:
-      'Gunakan struktur data dictionary (key-value) untuk menyimpan pasangan nama mata pelajaran dan nilainya, lalu lakukan pencarian data.',
-    material: `\`dict\` (dictionary) memetakan kunci (\`key\`) ke sebuah nilai (\`value\`):
-
-\`\`\`python
-nilai_mapel = {}
-nilai_mapel["Matematika"] = 90
-print(nilai_mapel.get("Fisika", "Tidak ditemukan"))
-\`\`\`
-
-Metode \`.get(kunci, default)\` aman dipakai karena mengembalikan nilai \`default\` jika kunci tidak ada tanpa menimbulkan \`KeyError\`.`,
-    objective:
-      'Baris pertama berisi N. N baris berikutnya masing-masing berisi "<mapel> <nilai>". Baris terakhir berisi nama mapel yang dicari. Cetak nilainya, atau "Tidak ditemukan" jika tidak ada.',
-    hints: [
-      'Gunakan bagian = input().split() lalu simpan data[bagian[0]] = int(bagian[1]).',
-      'Cetak dengan print(data.get(cari, "Tidak ditemukan")).',
-    ],
-    sampleInput: '3\nMatematika 90\nInformatika 95\nFisika 85\nInformatika',
-    starterCode: {
-      python: `# Tahap 7: Kamus Nilai Mata Pelajaran dengan Dictionary
-n = int(input())
-data = {}
-
-for _ in range(n):
-    mapel, skor = input().split()
-    data[mapel] = int(skor)
-
-cari = input().strip()
-# Cetak nilai mapel yang dicari atau "Tidak ditemukan" di bawah ini:
-`,
-      cpp: `#include <iostream>
-#include <map>
-#include <string>
-using namespace std;
-
-int main() {
-    int n;
-    cin >> n;
-    map<string, int> data;
-    for (int i = 0; i < n; i++) {
-        string mapel;
-        int skor;
-        cin >> mapel >> skor;
-        data[mapel] = skor;
-    }
-    string cari;
-    cin >> cari;
-    if (data.count(cari)) cout << data[cari] << endl;
-    else cout << "Tidak ditemukan" << endl;
-    return 0;
-}
-`,
-    },
-    testCases: [
-      {
-        id: 't1',
-        label: 'Mapel Ditemukan',
-        input: '3\nMatematika 90\nInformatika 95\nFisika 85\nInformatika',
-        expectedOutput: '95',
-      },
-      {
-        id: 't2',
-        label: 'Mapel Tidak Ada',
-        input: '2\nMatematika 88\nBiologi 80\nKimia',
-        expectedOutput: 'Tidak ditemukan',
-      },
     ],
   },
 ];
