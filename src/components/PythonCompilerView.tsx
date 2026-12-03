@@ -64,6 +64,11 @@ export default function PythonCompilerView({
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [submitTitle, setSubmitTitle] = useState<string>('Praktik Python');
   const [isSendingAnswer, setIsSendingAnswer] = useState<boolean>(false);
+  const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState<boolean>(false);
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    judul: string;
+    submittedAt: string;
+  } | null>(null);
   const [submitFeedback, setSubmitFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -676,13 +681,53 @@ export default function PythonCompilerView({
     );
   };
 
+  useEffect(() => {
+    const studentNis = authSession?.nis?.trim();
+    if (authSession?.role !== 'student' || !studentNis) {
+      setHasSubmittedAnswer(false);
+      setSubmittedInfo(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`)
+      .then((r) => r.json())
+      .then((data: { submitted?: boolean; submission?: { judul: string; submittedAt: string } | null }) => {
+        if (cancelled) return;
+        if (data.submitted) {
+          setHasSubmittedAnswer(true);
+          setSubmittedInfo(data.submission ?? null);
+        } else {
+          setHasSubmittedAnswer(false);
+          setSubmittedInfo(null);
+        }
+      })
+      .catch(() => {
+        // Ignore transient status lookup error
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession?.nis, authSession?.role]);
+
   const handleOpenSubmitModal = () => {
-    setSubmitFeedback(null);
+    if (hasSubmittedAnswer) {
+      setSubmitFeedback({
+        type: 'success',
+        text: submittedInfo
+          ? `Anda sudah mengirimkan jawaban "${submittedInfo.judul}" (${new Date(submittedInfo.submittedAt).toLocaleString('id-ID')}). Setiap siswa hanya dapat mengirim 1 kali.`
+          : 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
+      });
+    } else {
+      setSubmitFeedback(null);
+    }
     setShowSubmitModal(true);
   };
 
   const handleConfirmSubmitAnswer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSendingAnswer || hasSubmittedAnswer) return;
     if (!code.trim()) {
       setSubmitFeedback({
         type: 'error',
@@ -719,7 +764,27 @@ export default function PythonCompilerView({
           pelanggaran: violations,
         }),
       });
-      const data = (await resp.json().catch(() => ({}))) as { error?: string };
+      const data = (await resp.json().catch(() => ({}))) as {
+        error?: string;
+        alreadySubmitted?: boolean;
+        submission?: { judul?: string; submittedAt?: string };
+      };
+      if (resp.status === 409 || data.alreadySubmitted) {
+        setHasSubmittedAnswer(true);
+        if (data.submission?.judul && data.submission?.submittedAt) {
+          setSubmittedInfo({
+            judul: data.submission.judul,
+            submittedAt: data.submission.submittedAt,
+          });
+        }
+        setSubmitFeedback({
+          type: 'error',
+          text:
+            data.error ||
+            'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
+        });
+        return;
+      }
       if (!resp.ok) {
         setSubmitFeedback({
           type: 'error',
@@ -728,9 +793,14 @@ export default function PythonCompilerView({
         return;
       }
 
+      setHasSubmittedAnswer(true);
+      setSubmittedInfo({
+        judul: data.submission?.judul || submitTitle.trim() || 'Praktik Python',
+        submittedAt: data.submission?.submittedAt || new Date().toISOString(),
+      });
       setSubmitFeedback({
         type: 'success',
-        text: 'Jawaban berhasil dikirim ke guru untuk diperiksa!',
+        text: 'Jawaban berhasil dikirim ke guru untuk diperiksa! (Pengiriman hanya dapat dilakukan 1 kali)',
       });
     } catch {
       setSubmitFeedback({
@@ -971,13 +1041,25 @@ export default function PythonCompilerView({
           {!isAdminUser && (
             <button
               type="button"
-              disabled={!code.trim()}
+              disabled={hasSubmittedAnswer || !code.trim()}
               onClick={handleOpenSubmitModal}
-              title="Kirim hasil coding ke guru untuk diperiksa"
-              className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+              title={
+                hasSubmittedAnswer
+                  ? 'Jawaban sudah terkirim. Setiap siswa hanya dapat mengirim 1 kali.'
+                  : 'Kirim hasil coding ke guru untuk diperiksa'
+              }
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold shadow-sm transition-colors ${
+                hasSubmittedAnswer
+                  ? 'cursor-not-allowed border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 opacity-85'
+                  : 'cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40'
+              }`}
             >
-              <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kirim Jawaban</span>
+              {hasSubmittedAnswer ? (
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{hasSubmittedAnswer ? 'Jawaban Terkirim' : 'Kirim Jawaban'}</span>
             </button>
           )}
         </div>
@@ -1330,7 +1412,7 @@ export default function PythonCompilerView({
               </button>
             </div>
 
-            {submitFeedback?.type !== 'success' && (
+            {submitFeedback?.type !== 'success' && !hasSubmittedAnswer && (
               <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
                 <div>
@@ -1338,7 +1420,7 @@ export default function PythonCompilerView({
                     Apakah Anda yakin untuk mengirim jawaban?
                   </p>
                   <p className="mt-0.5 text-amber-200/80">
-                    Periksa kembali kode dan hasil eksekusi Anda sebelum dikirim ke guru.
+                    Setiap siswa hanya dapat mengirim jawaban 1 kali. Periksa kembali kode dan hasil eksekusi Anda sebelum dikirim ke guru.
                   </p>
                 </div>
               </div>
@@ -1356,12 +1438,13 @@ export default function PythonCompilerView({
                   id="submit-answer-judul"
                   type="text"
                   required
+                  disabled={hasSubmittedAnswer}
                   autoComplete="off"
                   maxLength={120}
                   value={submitTitle}
                   onChange={(e) => setSubmitTitle(e.target.value)}
                   placeholder="Contoh: Ulangan Harian Python"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-slate-700 bg-[#070B15] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-slate-700 bg-[#070B15] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 disabled:opacity-60"
                 />
               </div>
 
@@ -1416,9 +1499,9 @@ export default function PythonCompilerView({
                   onClick={() => setShowSubmitModal(false)}
                   className="h-9 rounded-lg border border-slate-700 px-3.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
                 >
-                  {submitFeedback?.type === 'success' ? 'Tutup' : 'Batal'}
+                  {submitFeedback?.type === 'success' || hasSubmittedAnswer ? 'Tutup' : 'Batal'}
                 </button>
-                {submitFeedback?.type !== 'success' && (
+                {submitFeedback?.type !== 'success' && !hasSubmittedAnswer && (
                   <button
                     type="submit"
                     disabled={isSendingAnswer}

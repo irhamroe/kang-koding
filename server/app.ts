@@ -33,6 +33,7 @@ import {
   deleteSubmissionsBatch,
   findExamPackageById,
   findStudentByNis,
+  findSubmissionByNis,
   flushStoreSyncs,
   getAuthStatus,
   getExamSettings,
@@ -570,6 +571,25 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
+  app.get('/api/submissions/status', (req, res) => {
+    const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
+    if (!nis) {
+      res.json({ submitted: false, submission: null });
+      return;
+    }
+    const existing = findSubmissionByNis(nis);
+    res.json({
+      submitted: Boolean(existing),
+      submission: existing
+        ? {
+            id: existing.id,
+            judul: existing.judul,
+            submittedAt: existing.submittedAt,
+          }
+        : null,
+    });
+  });
+
   app.post('/api/submissions', (req, res) => {
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
@@ -596,6 +616,20 @@ export async function createApiApp(): Promise<express.Express> {
     }
     if (!code.trim()) {
       res.status(400).json({ error: 'Kode program masih kosong. Tulis kode terlebih dahulu sebelum mengirim.' });
+      return;
+    }
+
+    const existing = findSubmissionByNis(nis);
+    if (existing) {
+      res.status(409).json({
+        error: 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
+        alreadySubmitted: true,
+        submission: {
+          id: existing.id,
+          judul: existing.judul,
+          submittedAt: existing.submittedAt,
+        },
+      });
       return;
     }
 

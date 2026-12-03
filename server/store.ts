@@ -823,6 +823,15 @@ export function listSubmissions(): CodeSubmission[] {
   );
 }
 
+export function findSubmissionByNis(nis: string): CodeSubmission | null {
+  const normalized = nis.trim().toLowerCase();
+  if (!normalized) return null;
+  const found = ensureStoreLoaded().submissions.find(
+    (s) => s.nis.trim().toLowerCase() === normalized,
+  );
+  return found ?? null;
+}
+
 export function createSubmission(input: {
   nis: string;
   nama: string;
