@@ -15,7 +15,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -38,11 +37,9 @@ import type {
   ExamSettings,
   Language,
   LearningModule,
-  RunResult,
   StudentRecord,
   TestCase,
 } from '../types';
-import { startBrowserPythonInteractive } from '../utils/browserPython';
 
 interface AdminDashboardProps {
   token: string | null;
@@ -190,9 +187,6 @@ export default function AdminDashboard({
   const [subNoteInput, setSubNoteInput] = useState('');
   const [savingSubmissionGrade, setSavingSubmissionGrade] = useState(false);
   const [copiedSubCode, setCopiedSubCode] = useState(false);
-  const [teacherTestStdin, setTeacherTestStdin] = useState('');
-  const [teacherRerunLoading, setTeacherRerunLoading] = useState(false);
-  const [teacherRerunResult, setTeacherRerunResult] = useState<RunResult | null>(null);
 
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
@@ -293,106 +287,6 @@ export default function AdminDashboard({
     setSubScoreInput(sub.nilaiGuru !== null ? String(sub.nilaiGuru) : '');
     setSubNoteInput(sub.catatanGuru ?? '');
     setCopiedSubCode(false);
-    setTeacherTestStdin(sub.stdin ?? '');
-    setTeacherRerunResult(null);
-    setTeacherRerunLoading(false);
-  };
-
-  const handleTeacherRerunSubmission = async () => {
-    if (!inspectingSubmission) return;
-    if (!inspectingSubmission.code.trim()) {
-      setTeacherRerunResult({
-        success: false,
-        stdout: '',
-        stderr: 'Kode program kosong.',
-        executionTimeMs: 0,
-        exitCode: 1,
-      });
-      return;
-    }
-
-    setTeacherRerunLoading(true);
-    setTeacherRerunResult(null);
-    try {
-      const resp = await fetch('/api/compile/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          language: 'python',
-          code: inspectingSubmission.code,
-          stdin: teacherTestStdin,
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as RunResult & {
-        fallbackBrowserPython?: boolean;
-        error?: string;
-      };
-
-      if (resp.ok && data.fallbackBrowserPython) {
-        const lines = teacherTestStdin ? teacherTestStdin.replace(/\r\n/g, '\n').split('\n') : [];
-        let cursor = 0;
-        let out = '';
-        let err = '';
-        const browserResult = await new Promise<RunResult>((resolve) => {
-          const ctrl = startBrowserPythonInteractive(inspectingSubmission.code, {
-            onStdout: (text) => {
-              out += text;
-            },
-            onStderr: (text) => {
-              err += text;
-            },
-            onInputRequest: (promptText) => {
-              if (promptText) {
-                out += promptText;
-              }
-              if (cursor < lines.length) {
-                const nextLine = lines[cursor++];
-                out += `${nextLine}\n`;
-                ctrl.submitInput(nextLine);
-              } else {
-                err +=
-                  '\nEOFError: Program membutuhkan input() tetapi input test guru kosong atau kurang.\n';
-                ctrl.stop();
-              }
-            },
-            onDone: (res) => {
-              resolve({
-                success: res.success && !res.stopped,
-                stdout: out,
-                stderr: err,
-                executionTimeMs: res.executionTimeMs,
-                exitCode: res.success ? 0 : 1,
-              });
-            },
-          });
-        });
-        setTeacherRerunResult(browserResult);
-        return;
-      }
-
-      if (!resp.ok) {
-        setTeacherRerunResult({
-          success: false,
-          stdout: '',
-          stderr: data.error || `Gagal menjalankan uji ulang (HTTP ${resp.status}).`,
-          executionTimeMs: 0,
-          exitCode: 1,
-        });
-        return;
-      }
-
-      setTeacherRerunResult(data);
-    } catch {
-      setTeacherRerunResult({
-        success: false,
-        stdout: '',
-        stderr: 'Tidak dapat menghubungi server compiler untuk uji ulang.',
-        executionTimeMs: 0,
-        exitCode: 1,
-      });
-    } finally {
-      setTeacherRerunLoading(false);
-    }
   };
 
   const inspectingViolationLogs = useMemo(() => {
@@ -3464,50 +3358,35 @@ export default function AdminDashboard({
                   </div>
                 </div>
 
-                {/* 2. Two Columns: INPUT STDIN DARI SISWA | OUTPUT & ERROR SISWA */}
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {/* Left: Input Stdin Siswa */}
-                  <div className="flex flex-col rounded-xl border border-blue-200 bg-white p-4">
+                {/* 2. Output & Error Siswa */}
+                <div
+                  className={`flex flex-col rounded-xl border p-4 ${
+                    inspectingSubmission.status === 'Error'
+                      ? 'border-red-200 bg-red-50/20'
+                      : inspectingSubmission.status === 'Sukses'
+                        ? 'border-emerald-200 bg-emerald-50/20'
+                        : 'border-slate-200 bg-slate-50/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
-                      INPUT STDIN DARI SISWA
+                      OUTPUT &amp; ERROR SISWA
                     </span>
-                    <pre className="mt-2.5 max-h-64 flex-1 overflow-auto font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
-                      {inspectingSubmission.stdin?.trim()
-                        ? inspectingSubmission.stdin
-                        : '(Tidak ada input stdin yang tercatat)'}
-                    </pre>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        inspectingSubmission.status === 'Sukses'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : inspectingSubmission.status === 'Error'
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {inspectingSubmission.status}
+                    </span>
                   </div>
-
-                  {/* Right: Output & Error Siswa */}
-                  <div
-                    className={`flex flex-col rounded-xl border p-4 ${
-                      inspectingSubmission.status === 'Error'
-                        ? 'border-red-200 bg-red-50/20'
-                        : inspectingSubmission.status === 'Sukses'
-                          ? 'border-emerald-200 bg-emerald-50/20'
-                          : 'border-slate-200 bg-slate-50/40'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
-                        OUTPUT &amp; ERROR SISWA
-                      </span>
-                      <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          inspectingSubmission.status === 'Sukses'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : inspectingSubmission.status === 'Error'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-amber-100 text-amber-700'
-                        }`}
-                      >
-                        {inspectingSubmission.status}
-                      </span>
-                    </div>
-                    <pre className="mt-2.5 max-h-64 flex-1 overflow-auto font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
-                      {inspectingSubmission.output || '(Belum ada output eksekusi)'}
-                    </pre>
-                  </div>
+                  <pre className="mt-2.5 max-h-64 flex-1 overflow-auto font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                    {inspectingSubmission.output || '(Belum ada output eksekusi)'}
+                  </pre>
                 </div>
 
                 {/* 3. PELANGGARAN DISIPLIN SESI INI */}
@@ -3556,62 +3435,7 @@ export default function AdminDashboard({
                   )}
                 </div>
 
-                {/* 4. UJI ULANG KODE SISWA (INPUT TEST GURU) */}
-                <div className="rounded-xl border border-blue-200 bg-blue-50/20 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold tracking-wider text-slate-800 uppercase">
-                      UJI ULANG KODE SISWA (INPUT TEST GURU)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleTeacherRerunSubmission}
-                      disabled={teacherRerunLoading}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      {teacherRerunLoading ? 'Menjalankan...' : 'Jalankan Uji Ulang'}
-                    </button>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={teacherTestStdin}
-                    onChange={(e) => setTeacherTestStdin(e.target.value)}
-                    placeholder="Masukkan baris input stdin untuk menguji ulang kode siswa..."
-                    className="mt-2.5 w-full rounded-lg border border-blue-200 bg-white p-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                  />
-
-                  {teacherRerunResult && (
-                    <div
-                      className={`mt-3 rounded-lg border p-3 ${
-                        teacherRerunResult.success
-                          ? 'border-emerald-200 bg-emerald-50/60'
-                          : 'border-red-200 bg-red-50/60'
-                      }`}
-                    >
-                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold">
-                        <span
-                          className={
-                            teacherRerunResult.success ? 'text-emerald-700' : 'text-red-700'
-                          }
-                        >
-                          {teacherRerunResult.success
-                            ? 'Hasil Uji Ulang: Berhasil'
-                            : 'Hasil Uji Ulang: Error'}
-                        </span>
-                        <span className="font-mono text-slate-500">
-                          {teacherRerunResult.executionTimeMs} ms
-                        </span>
-                      </div>
-                      <pre className="max-h-44 overflow-auto font-mono text-xs text-slate-900 whitespace-pre-wrap">
-                        {[teacherRerunResult.stdout, teacherRerunResult.stderr]
-                          .filter(Boolean)
-                          .join('\n') || '(Tidak ada output)'}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-
-                {/* 5. Penilaian Guru (Bottom Section) */}
+                {/* 4. Penilaian Guru (Bottom Section) */}
                 <form
                   onSubmit={handleSaveSubmissionGrade}
                   className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
