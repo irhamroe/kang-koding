@@ -576,7 +576,12 @@ export async function createApiApp(): Promise<express.Express> {
     const kelas = typeof req.body?.kelas === 'string' ? req.body.kelas.trim() : '-';
     const judul = typeof req.body?.judul === 'string' ? req.body.judul.trim() : 'Praktik Python';
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const stdin = typeof req.body?.stdin === 'string' ? req.body.stdin : '';
     const output = typeof req.body?.output === 'string' ? req.body.output : '';
+    const executionTimeMs =
+      typeof req.body?.executionTimeMs === 'number' && req.body.executionTimeMs >= 0
+        ? Math.round(req.body.executionTimeMs)
+        : undefined;
     const rawStatus = req.body?.status;
     const status: 'Sukses' | 'Error' | 'Belum Dijalankan' =
       rawStatus === 'Sukses' || rawStatus === 'Error' ? rawStatus : 'Belum Dijalankan';
@@ -600,7 +605,9 @@ export async function createApiApp(): Promise<express.Express> {
       kelas,
       judul: judul || 'Praktik Python',
       code,
+      stdin,
       output,
+      executionTimeMs,
       status,
       pelanggaran,
     });

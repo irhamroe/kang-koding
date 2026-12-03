@@ -3,16 +3,19 @@ import {
   AlertCircle,
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   Code2,
   Copy,
   Download,
   Edit3,
+  FileCode2,
   FileSpreadsheet,
   FileText,
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -35,9 +38,11 @@ import type {
   ExamSettings,
   Language,
   LearningModule,
+  RunResult,
   StudentRecord,
   TestCase,
 } from '../types';
+import { startBrowserPythonInteractive } from '../utils/browserPython';
 
 interface AdminDashboardProps {
   token: string | null;
@@ -185,6 +190,9 @@ export default function AdminDashboard({
   const [subNoteInput, setSubNoteInput] = useState('');
   const [savingSubmissionGrade, setSavingSubmissionGrade] = useState(false);
   const [copiedSubCode, setCopiedSubCode] = useState(false);
+  const [teacherTestStdin, setTeacherTestStdin] = useState('');
+  const [teacherRerunLoading, setTeacherRerunLoading] = useState(false);
+  const [teacherRerunResult, setTeacherRerunResult] = useState<RunResult | null>(null);
 
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
@@ -285,7 +293,117 @@ export default function AdminDashboard({
     setSubScoreInput(sub.nilaiGuru !== null ? String(sub.nilaiGuru) : '');
     setSubNoteInput(sub.catatanGuru ?? '');
     setCopiedSubCode(false);
+    setTeacherTestStdin(sub.stdin ?? '');
+    setTeacherRerunResult(null);
+    setTeacherRerunLoading(false);
   };
+
+  const handleTeacherRerunSubmission = async () => {
+    if (!inspectingSubmission) return;
+    if (!inspectingSubmission.code.trim()) {
+      setTeacherRerunResult({
+        success: false,
+        stdout: '',
+        stderr: 'Kode program kosong.',
+        executionTimeMs: 0,
+        exitCode: 1,
+      });
+      return;
+    }
+
+    setTeacherRerunLoading(true);
+    setTeacherRerunResult(null);
+    try {
+      const resp = await fetch('/api/compile/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: 'python',
+          code: inspectingSubmission.code,
+          stdin: teacherTestStdin,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as RunResult & {
+        fallbackBrowserPython?: boolean;
+        error?: string;
+      };
+
+      if (resp.ok && data.fallbackBrowserPython) {
+        const lines = teacherTestStdin ? teacherTestStdin.replace(/\r\n/g, '\n').split('\n') : [];
+        let cursor = 0;
+        let out = '';
+        let err = '';
+        const browserResult = await new Promise<RunResult>((resolve) => {
+          const ctrl = startBrowserPythonInteractive(inspectingSubmission.code, {
+            onStdout: (text) => {
+              out += text;
+            },
+            onStderr: (text) => {
+              err += text;
+            },
+            onInputRequest: (promptText) => {
+              if (promptText) {
+                out += promptText;
+              }
+              if (cursor < lines.length) {
+                const nextLine = lines[cursor++];
+                out += `${nextLine}\n`;
+                ctrl.submitInput(nextLine);
+              } else {
+                err +=
+                  '\nEOFError: Program membutuhkan input() tetapi input test guru kosong atau kurang.\n';
+                ctrl.stop();
+              }
+            },
+            onDone: (res) => {
+              resolve({
+                success: res.success && !res.stopped,
+                stdout: out,
+                stderr: err,
+                executionTimeMs: res.executionTimeMs,
+                exitCode: res.success ? 0 : 1,
+              });
+            },
+          });
+        });
+        setTeacherRerunResult(browserResult);
+        return;
+      }
+
+      if (!resp.ok) {
+        setTeacherRerunResult({
+          success: false,
+          stdout: '',
+          stderr: data.error || `Gagal menjalankan uji ulang (HTTP ${resp.status}).`,
+          executionTimeMs: 0,
+          exitCode: 1,
+        });
+        return;
+      }
+
+      setTeacherRerunResult(data);
+    } catch {
+      setTeacherRerunResult({
+        success: false,
+        stdout: '',
+        stderr: 'Tidak dapat menghubungi server compiler untuk uji ulang.',
+        executionTimeMs: 0,
+        exitCode: 1,
+      });
+    } finally {
+      setTeacherRerunLoading(false);
+    }
+  };
+
+  const inspectingViolationLogs = useMemo(() => {
+    if (!inspectingSubmission) return [];
+    const targetNis = inspectingSubmission.nis.trim().toLowerCase();
+    return logs.filter(
+      (entry) =>
+        entry.nis.trim().toLowerCase() === targetNis &&
+        (entry.tingkat === 'warning' || entry.tingkat === 'critical'),
+    );
+  }, [inspectingSubmission, logs]);
 
   const handleSaveSubmissionGrade = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3251,92 +3369,258 @@ export default function AdminDashboard({
 
         {/* Modal Periksa & Nilai Kiriman Siswa */}
         {inspectingSubmission && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-900">
-                      {inspectingSubmission.nama}
-                    </h3>
-                    <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4 backdrop-blur-sm">
+            <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              {/* Modal Header */}
+              <div className="flex items-start justify-between border-b border-slate-200 bg-white px-5 py-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
                       {inspectingSubmission.kelas}
                     </span>
-                    <span className="font-mono text-xs text-slate-500">
-                      NISN: {inspectingSubmission.nis}
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {new Date(inspectingSubmission.submittedAt).toLocaleString('id-ID')}
                     </span>
+                    {typeof inspectingSubmission.executionTimeMs === 'number' && (
+                      <span className="font-mono text-[11px] text-slate-500">
+                        ({inspectingSubmission.executionTimeMs} ms)
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {inspectingSubmission.judul} • Dikirim{' '}
-                    {new Date(inspectingSubmission.submittedAt).toLocaleString('id-ID')} •{' '}
-                    Pelanggaran: {inspectingSubmission.pelanggaran}
+                  <h3 className="mt-1 text-lg font-bold tracking-tight text-slate-900">
+                    {inspectingSubmission.nama} • No. {inspectingSubmission.nis}
+                  </h3>
+                  <p className="mt-0.5 text-xs font-semibold text-blue-700">
+                    {inspectingSubmission.judul}
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setInspectingSubmission(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Tutup jendela periksa"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
+              {/* Scrollable Body */}
               <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                {/* Source Code */}
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Kode Program Python
+                {/* 1. Source Code Window (jawaban_siswa.py) */}
+                <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0B1120] shadow-sm">
+                  <div className="flex items-center justify-between border-b border-slate-800 bg-[#11192C] px-4 py-2.5">
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+                      <FileCode2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                      <span className="font-mono">jawaban_siswa.py</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(inspectingSubmission.code);
+                          setCopiedSubCode(true);
+                          setTimeout(() => setCopiedSubCode(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                      >
+                        {copiedSubCode ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedSubCode ? 'Tersalin' : 'Salin'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([inspectingSubmission.code || ''], {
+                            type: 'text/x-python;charset=utf-8',
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `jawaban_${inspectingSubmission.nis || 'siswa'}.py`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                      >
+                        <Download className="h-3 w-3" />
+                        Unduh .py
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-64 overflow-auto py-3 font-mono text-xs leading-6 text-slate-100">
+                    {(inspectingSubmission.code || '# (Kode kosong)').split('\n').map((lineText, idx) => (
+                      <div key={idx} className="flex px-4 hover:bg-white/5">
+                        <span className="w-9 shrink-0 select-none pr-4 text-right text-slate-500">
+                          {idx + 1}
+                        </span>
+                        <span className="whitespace-pre text-slate-100">{lineText || ' '}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. Two Columns: INPUT STDIN DARI SISWA | OUTPUT & ERROR SISWA */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {/* Left: Input Stdin Siswa */}
+                  <div className="flex flex-col rounded-xl border border-blue-200 bg-white p-4">
+                    <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
+                      INPUT STDIN DARI SISWA
+                    </span>
+                    <pre className="mt-2.5 max-h-64 flex-1 overflow-auto font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                      {inspectingSubmission.stdin?.trim()
+                        ? inspectingSubmission.stdin
+                        : '(Tidak ada input stdin yang tercatat)'}
+                    </pre>
+                  </div>
+
+                  {/* Right: Output & Error Siswa */}
+                  <div
+                    className={`flex flex-col rounded-xl border p-4 ${
+                      inspectingSubmission.status === 'Error'
+                        ? 'border-red-200 bg-red-50/20'
+                        : inspectingSubmission.status === 'Sukses'
+                          ? 'border-emerald-200 bg-emerald-50/20'
+                          : 'border-slate-200 bg-slate-50/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold tracking-wider text-slate-700 uppercase">
+                        OUTPUT &amp; ERROR SISWA
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          inspectingSubmission.status === 'Sukses'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : inspectingSubmission.status === 'Error'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {inspectingSubmission.status}
+                      </span>
+                    </div>
+                    <pre className="mt-2.5 max-h-64 flex-1 overflow-auto font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                      {inspectingSubmission.output || '(Belum ada output eksekusi)'}
+                    </pre>
+                  </div>
+                </div>
+
+                {/* 3. PELANGGARAN DISIPLIN SESI INI */}
+                <div className="rounded-xl border border-red-200 bg-red-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-red-700 uppercase">
+                      <AlertCircle className="h-4 w-4 text-red-600" aria-hidden="true" />
+                      <span>PELANGGARAN DISIPLIN SESI INI</span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        inspectingSubmission.pelanggaran > 0
+                          ? 'bg-red-600 text-white'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {inspectingSubmission.pelanggaran} Pelanggaran
+                    </span>
+                  </div>
+
+                  {inspectingViolationLogs.length > 0 ? (
+                    <div className="mt-3 max-h-40 space-y-2 overflow-y-auto pr-1">
+                      {inspectingViolationLogs.map((logItem) => (
+                        <div
+                          key={logItem.id}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="mr-1.5 font-mono font-bold text-red-700">
+                              [{logItem.aktivitas.toUpperCase().replace(/\s+/g, '_')}]
+                            </span>
+                            <span className="text-slate-700">{logItem.detail}</span>
+                          </div>
+                          <span className="shrink-0 font-mono text-[11px] text-red-600">
+                            {new Date(logItem.timestamp).toLocaleTimeString('id-ID')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2.5 text-xs text-slate-600">
+                      {inspectingSubmission.pelanggaran > 0
+                        ? `Tercatat ${inspectingSubmission.pelanggaran} pelanggaran sesi pada kiriman ini.`
+                        : 'Tidak ada pelanggaran disiplin yang tercatat pada sesi ini.'}
+                    </p>
+                  )}
+                </div>
+
+                {/* 4. UJI ULANG KODE SISWA (INPUT TEST GURU) */}
+                <div className="rounded-xl border border-blue-200 bg-blue-50/20 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold tracking-wider text-slate-800 uppercase">
+                      UJI ULANG KODE SISWA (INPUT TEST GURU)
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(inspectingSubmission.code);
-                        setCopiedSubCode(true);
-                        setTimeout(() => setCopiedSubCode(false), 1800);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                      onClick={handleTeacherRerunSubmission}
+                      disabled={teacherRerunLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
                     >
-                      <Copy className="h-3 w-3" />
-                      {copiedSubCode ? 'Tersalin!' : 'Salin Kode'}
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      {teacherRerunLoading ? 'Menjalankan...' : 'Jalankan Uji Ulang'}
                     </button>
                   </div>
-                  <pre className="max-h-64 overflow-auto rounded-xl bg-slate-900 p-4 font-mono text-xs leading-relaxed text-slate-100">
-                    {inspectingSubmission.code || '# (Kode kosong)'}
-                  </pre>
-                </div>
+                  <textarea
+                    rows={3}
+                    value={teacherTestStdin}
+                    onChange={(e) => setTeacherTestStdin(e.target.value)}
+                    placeholder="Masukkan baris input stdin untuk menguji ulang kode siswa..."
+                    className="mt-2.5 w-full rounded-lg border border-blue-200 bg-white p-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
 
-                {/* Output */}
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Output / Terminal Terakhir
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        inspectingSubmission.status === 'Sukses'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : inspectingSubmission.status === 'Error'
-                            ? 'bg-red-50 text-red-700'
-                            : 'bg-amber-50 text-amber-700'
+                  {teacherRerunResult && (
+                    <div
+                      className={`mt-3 rounded-lg border p-3 ${
+                        teacherRerunResult.success
+                          ? 'border-emerald-200 bg-emerald-50/60'
+                          : 'border-red-200 bg-red-50/60'
                       }`}
                     >
-                      {inspectingSubmission.status}
-                    </span>
-                  </div>
-                  <pre className="max-h-40 overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800 whitespace-pre-wrap">
-                    {inspectingSubmission.output || '(Belum ada output eksekusi)'}
-                  </pre>
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold">
+                        <span
+                          className={
+                            teacherRerunResult.success ? 'text-emerald-700' : 'text-red-700'
+                          }
+                        >
+                          {teacherRerunResult.success
+                            ? 'Hasil Uji Ulang: Berhasil'
+                            : 'Hasil Uji Ulang: Error'}
+                        </span>
+                        <span className="font-mono text-slate-500">
+                          {teacherRerunResult.executionTimeMs} ms
+                        </span>
+                      </div>
+                      <pre className="max-h-44 overflow-auto font-mono text-xs text-slate-900 whitespace-pre-wrap">
+                        {[teacherRerunResult.stdout, teacherRerunResult.stderr]
+                          .filter(Boolean)
+                          .join('\n') || '(Tidak ada output)'}
+                      </pre>
+                    </div>
+                  )}
                 </div>
 
-                {/* Grading Form */}
+                {/* 5. Penilaian Guru (Bottom Section) */}
                 <form
                   onSubmit={handleSaveSubmissionGrade}
-                  className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4"
+                  className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
                 >
+                  <h4 className="text-sm font-bold text-emerald-900">Penilaian Guru</h4>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Nilai Guru (0 - 100)
+                      <label className="mb-1.5 block text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
+                        NILAI (0 - 100)
                       </label>
                       <input
                         type="number"
@@ -3345,20 +3629,20 @@ export default function AdminDashboard({
                         required
                         value={subScoreInput}
                         onChange={(e) => setSubScoreInput(e.target.value)}
-                        placeholder="Contoh: 90"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                        placeholder="0 - 100"
+                        className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Catatan Guru (Opsional)
+                      <label className="mb-1.5 block text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
+                        CATATAN / UMPAN BALIK GURU
                       </label>
                       <input
                         type="text"
                         value={subNoteInput}
                         onChange={(e) => setSubNoteInput(e.target.value)}
-                        placeholder="Catatan umpan balik untuk pekerjaan siswa..."
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none"
+                        placeholder="Contoh: Logika percabangan sudah tepat, perhatikan format output."
+                        className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                       />
                     </div>
                   </div>
@@ -3368,12 +3652,12 @@ export default function AdminDashboard({
                       onClick={() => setInspectingSubmission(null)}
                       className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     >
-                      Batal
+                      Tutup
                     </button>
                     <button
                       type="submit"
                       disabled={savingSubmissionGrade}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:bg-blue-300"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:bg-emerald-300"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savingSubmissionGrade ? 'Menyimpan...' : 'Simpan Nilai'}

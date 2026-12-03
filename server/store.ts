@@ -829,7 +829,9 @@ export function createSubmission(input: {
   kelas: string;
   judul: string;
   code: string;
+  stdin?: string;
   output: string;
+  executionTimeMs?: number;
   status: 'Sukses' | 'Error' | 'Belum Dijalankan';
   pelanggaran: number;
 }): CodeSubmission {
@@ -842,7 +844,12 @@ export function createSubmission(input: {
     kelas: input.kelas.trim().slice(0, 32) || '-',
     judul: input.judul.trim().slice(0, 120) || 'Praktik Python',
     code: input.code.slice(0, 30000),
+    stdin: input.stdin ? input.stdin.slice(0, 10000) : '',
     output: input.output.slice(0, 12000),
+    executionTimeMs:
+      typeof input.executionTimeMs === 'number' && input.executionTimeMs >= 0
+        ? Math.round(input.executionTimeMs)
+        : undefined,
     status: input.status,
     pelanggaran: Math.max(0, Math.round(input.pelanggaran)),
     nilaiGuru: null,

@@ -195,7 +195,9 @@ export interface CodeSubmission {
   kelas: string;
   judul: string;
   code: string;
+  stdin?: string;
   output: string;
+  executionTimeMs?: number;
   status: 'Sukses' | 'Error' | 'Belum Dijalankan';
   pelanggaran: number;
   nilaiGuru: number | null;

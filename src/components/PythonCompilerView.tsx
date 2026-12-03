@@ -99,6 +99,7 @@ export default function PythonCompilerView({
   const runStartTimeRef = useRef<number>(0);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const promptInputRef = useRef<HTMLInputElement>(null);
+  const stdinHistoryRef = useRef<string[]>([]);
 
   const appendSegment = useCallback((kind: OutputSegment['kind'], text: string) => {
     if (!text) return;
@@ -275,6 +276,7 @@ export default function PythonCompilerView({
     setShowVisualize(false);
     setDebugStepIdx(-1);
     setOutputSegments([]);
+    stdinHistoryRef.current = [];
     setUiPreview(null);
     setIsUiUpdating(false);
     uiSessionKeyRef.current = `ui-${Date.now()}`;
@@ -535,6 +537,7 @@ export default function PythonCompilerView({
     if (pendingPrompt === null) return;
 
     const valueToSend = inputValue;
+    stdinHistoryRef.current.push(valueToSend);
     const echoedLine = `${pendingPrompt}${valueToSend}\n`;
     appendSegment('stdout', echoedLine);
     setPendingPrompt(null);
@@ -647,6 +650,7 @@ export default function PythonCompilerView({
   const handleClearOutput = async () => {
     await closeActiveStream(true);
     setOutputSegments([]);
+    stdinHistoryRef.current = [];
     setUiPreview(null);
     setIsUiUpdating(false);
     setPendingPrompt(null);
@@ -659,6 +663,7 @@ export default function PythonCompilerView({
     await closeActiveStream(true);
     setCode('');
     setOutputSegments([]);
+    stdinHistoryRef.current = [];
     setUiPreview(null);
     setIsUiUpdating(false);
     setPendingPrompt(null);
@@ -707,7 +712,9 @@ export default function PythonCompilerView({
           kelas: authSession?.kelas || (authSession?.role === 'admin' ? 'Pengajar' : '-'),
           judul: submitTitle.trim() || 'Praktik Python',
           code,
+          stdin: stdinHistoryRef.current.join('\n'),
           output: combinedOutput,
+          executionTimeMs: elapsedMs > 0 ? elapsedMs : undefined,
           status: execStatus,
           pelanggaran: violations,
         }),
