@@ -298,6 +298,17 @@ export default function App() {
       recordViolation('Keluar Layar Penuh (ESC)', reason, 'critical');
     };
 
+    const isUnlockPasswordTarget = (target: EventTarget | null): boolean => {
+      if (target instanceof HTMLElement && target.id === 'student-unlock-pass') {
+        return true;
+      }
+      return (
+        typeof document !== 'undefined' &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.id === 'student-unlock-pass'
+      );
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       primeViolationAudio();
       if (e.key === 'Escape') {
@@ -319,6 +330,9 @@ export default function App() {
       const isBlockedPaste =
         ((e.ctrlKey || e.metaKey) && key === 'v') || (e.shiftKey && e.key === 'Insert');
       if (isBlockedPaste) {
+        if (isUnlockPasswordTarget(e.target)) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -347,11 +361,17 @@ export default function App() {
     };
 
     const handleContextMenu = (e: MouseEvent) => {
+      if (isUnlockPasswordTarget(e.target)) {
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
     };
 
     const handlePaste = (e: ClipboardEvent) => {
+      if (isUnlockPasswordTarget(e.target)) {
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
     };
