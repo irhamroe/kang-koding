@@ -14,10 +14,12 @@ import {
   FileText,
   KeyRound,
   LayoutDashboard,
+  Lock,
   LogOut,
   Play,
   Plus,
   RefreshCw,
+  Route,
   RotateCcw,
   Save,
   Search,
@@ -27,6 +29,7 @@ import {
   Square,
   Terminal,
   Trash2,
+  TrendingUp,
   Unlock,
   Upload,
   Users,
@@ -40,6 +43,7 @@ import type {
   ExamSettings,
   Language,
   LearningModule,
+  RoadmapProgressEntry,
   StudentRecord,
   TestCase,
   UiPreviewPayload,
@@ -65,6 +69,7 @@ type AdminSection =
   | 'questions'
   | 'grades'
   | 'students'
+  | 'roadmap'
   | 'logs'
   | 'settings';
 type QuestionKind = 'exam' | 'module';
@@ -161,6 +166,14 @@ export default function AdminDashboard({
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
   const [kkmFilter, setKkmFilter] = useState<'all' | 'pass' | 'remedial' | 'ungraded'>('all');
+
+  // Roadmap progress state
+  const [roadmapProgress, setRoadmapProgress] = useState<RoadmapProgressEntry[]>([]);
+  const [roadmapLoading, setRoadmapLoading] = useState(false);
+  const [roadmapSearch, setRoadmapSearch] = useState('');
+  const [roadmapClassFilter, setRoadmapClassFilter] = useState('ALL');
+  const [inspectingRoadmapStudent, setInspectingRoadmapStudent] = useState<RoadmapProgressEntry | null>(null);
+  const [roadmapActionLoading, setRoadmapActionLoading] = useState<Record<string, boolean>>({});
   const [logSeverityFilter, setLogSeverityFilter] = useState<
     'all' | 'critical' | 'warning' | 'normal'
   >('all');
@@ -1083,6 +1096,105 @@ export default function AdminDashboard({
     }
   };
 
+  // --- Roadmap Progress Handlers ---
+  const loadRoadmapProgress = async () => {
+    if (!token) return;
+    setRoadmapLoading(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/learning/progress', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.status === 401) {
+        onTokenChange(null);
+        return;
+      }
+      const data = await resp.json();
+      if (data.ok && Array.isArray(data.progress)) {
+        setRoadmapProgress(data.progress);
+      } else {
+        setRoadmapProgress([]);
+        setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
+    } finally {
+      setRoadmapLoading(false);
+    }
+  };
+
+  const handleToggleRoadmapModule = async (nis: string, moduleId: string, moduleTitle: string, currentlyCompleted: boolean) => {
+    if (!token) return;
+    setRoadmapActionLoading((prev) => ({ ...prev, [nis]: true }));
+    const action = currentlyCompleted ? 'unmark' : 'mark';
+    try {
+      const resp = await fetch('/api/admin/learning/module', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ nis, moduleId, moduleTitle, action }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.ok) {
+        setRoadmapProgress((prev) =>
+          prev.map((p) =>
+            p.nis === nis
+              ? {
+                  ...p,
+                  completedModules: action === 'mark'
+                    ? Array.from(new Set([...p.completedModules, moduleId]))
+                    : p.completedModules.filter((m) => m !== moduleId),
+                }
+              : p
+          )
+        );
+        setBanner({
+          type: 'success',
+          text: action === 'mark'
+            ? `Modul "${moduleTitle}" ditandai selesai untuk NIS ${nis}.`
+            : `Modul "${moduleTitle}" dibuka kembali untuk NIS ${nis}.`,
+        });
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Gagal memperbarui progres modul.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' });
+    } finally {
+      setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
+    }
+  };
+
+  const handleResetRoadmapModules = async (nis: string, nama: string) => {
+    if (!token) return;
+    if (!window.confirm(`Reset seluruh progres modul roadmap untuk ${nama} (NIS ${nis})?`)) return;
+    setRoadmapActionLoading((prev) => ({ ...prev, [nis]: true }));
+    try {
+      const resp = await fetch('/api/admin/learning/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ nis }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.ok) {
+        setRoadmapProgress((prev) =>
+          prev.map((p) => (p.nis === nis ? { ...p, completedModules: [], completedCount: 0, progressPercent: 0 } : p))
+        );
+        setBanner({ type: 'success', text: `Progres roadmap ${nama} telah direset.` });
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat mereset progres.' });
+    } finally {
+      setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      loadRoadmapProgress();
+    }
+  }, [token, loadRoadmapProgress]);
+
   const handleToggleExamMode = async (nextExamMode: boolean) => {
     if (!token) return;
     setSavingSettings(true);
@@ -1289,6 +1401,19 @@ export default function AdminDashboard({
     return matchesSeverity && matchesSearch;
   });
 
+  const filteredRoadmap = roadmapProgress
+    .filter((s) => {
+      const matchesClass = roadmapClassFilter === 'ALL' || s.kelas === roadmapClassFilter;
+      const q = roadmapSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        s.nis.toLowerCase().includes(q) ||
+        s.nama.toLowerCase().includes(q) ||
+        s.kelas.toLowerCase().includes(q);
+      return matchesClass && matchesSearch;
+    })
+    .sort((a, b) => b.progressPercent - a.progressPercent || a.nama.localeCompare(b.nama));
+
   const filteredSubmissions = submissions
     .filter((sub) => {
       const matchesClass = classFilter === 'ALL' || sub.kelas === classFilter;
@@ -1367,6 +1492,16 @@ export default function AdminDashboard({
       iconTone: 'bg-teal-50 text-teal-600',
       activeIconTone: 'bg-teal-600 text-white shadow-sm shadow-teal-600/30',
       count: examPackages.length + learningModules.length,
+    },
+    {
+      id: 'roadmap',
+      label: 'Progres Roadmap',
+      tag: 'Kemajuan Belajar',
+      subtitle: 'Pantau dan kontrol progres modul belajar setiap siswa dalam roadmap Python',
+      icon: Route,
+      iconTone: 'bg-indigo-50 text-indigo-600',
+      activeIconTone: 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30',
+      count: roadmapProgress.length,
     },
     {
       id: 'logs',
@@ -2930,6 +3065,156 @@ export default function AdminDashboard({
           </div>
         )}
 
+        {/* ==================== ROADMAP PROGRESS ==================== */}
+        {section === 'roadmap' && (
+          <div className="space-y-5">
+            {/* Header & Action Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Progres Roadmap Belajar Siswa</h2>
+                <p className="text-xs text-slate-500">Pantau kemajuan modul Python setiap siswa, tandai selesai, buka kembali, atau reset progres secara manual.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!roadmapLoading && (
+                  <button type="button" onClick={loadRoadmapProgress} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" disabled={roadmapLoading}>
+                    <RefreshCw className={`h-3.5 w-3.5 ${roadmapLoading ? 'animate-spin' : ''}`} aria-hidden="true" /><span>Segarkan</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* KPI Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-blue-200/80 bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE]/55 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/30"><Users className="h-6 w-6" aria-hidden="true" /></div>
+                <div className="min-w-0"><p className="text-[11px] font-bold tracking-wider text-blue-800 uppercase">Total Siswa</p><p className="mt-0.5 text-2xl font-extrabold tabular-nums text-blue-950">{roadmapProgress.length}</p></div>
+              </div>
+              <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-[#EEF2FF] to-[#E0E7FF]/55 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"><Route className="h-6 w-6" aria-hidden="true" /></div>
+                <div className="min-w-0"><p className="text-[11px] font-bold tracking-wider text-indigo-800 uppercase">Total Modul</p><p className="mt-0.5 text-2xl font-extrabold tabular-nums text-indigo-950">{roadmapProgress.length > 0 ? roadmapProgress[0].totalModules : 0}</p></div>
+              </div>
+              <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5]/55 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm shadow-emerald-500/30"><TrendingUp className="h-6 w-6" aria-hidden="true" /></div>
+                <div className="min-w-0"><p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase">Rata-Rata Progres</p><p className="mt-0.5 text-2xl font-extrabold tabular-nums text-emerald-950">{roadmapProgress.length > 0 ? Math.round(roadmapProgress.reduce((a, b) => a + b.progressPercent, 0) / roadmapProgress.length) : 0}%</p></div>
+              </div>
+              <div className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-rose-200/80 bg-gradient-to-br from-[#FFF1F2] to-[#FFF1F2]/55 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-sm shadow-rose-500/30"><Lock className="h-6 w-6" aria-hidden="true" /></div>
+                <div className="min-w-0"><p className="text-[11px] font-bold tracking-wider text-rose-800 uppercase">Belum Memulai</p><p className="mt-0.5 text-2xl font-extrabold tabular-nums text-rose-950">{roadmapProgress.filter((p) => p.completedCount === 0).length}</p></div>
+              </div>
+            </div>
+            {/* Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input type="search" value={roadmapSearch} onChange={(e) => setRoadmapSearch(e.target.value)} placeholder="Cari NIS atau nama siswa..." className="h-10 w-60 rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm" />
+                </div>
+                <select value={roadmapClassFilter} onChange={(e) => setRoadmapClassFilter(e.target.value)} className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                  <option value="ALL">Semua Kelas</option>
+                  {classes.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Progress Table */}
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Siswa &amp; NIS</th>
+                    <th className="px-4 py-3">Kelas</th>
+                    <th className="px-4 py-3">Bahasa</th>
+                    <th className="px-4 py-3 text-right">Selesai</th>
+                    <th className="px-4 py-3 text-right">Progres</th>
+                    <th className="px-4 py-3">Status Ujian</th>
+                    <th className="px-4 py-3 text-right">Terakhir Selesai</th>
+                    <th className="px-4 py-3">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredRoadmap.map((p) => {
+                    const lastTitle = p.completedModules.length > 0 ? learningModules.find((m) => p.completedModules.includes(m.id))?.title ?? p.lastCompletedTitle : '-';
+                    return (
+                      <tr key={p.nis} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3"><div className="font-medium text-slate-900">{p.nama}</div><div className="font-mono text-xs text-slate-500">{p.nis}</div></td>
+                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{p.kelas}</td>
+                        <td className="px-4 py-3">{p.bahasa === 'cpp' ? 'C++' : 'Python'}</td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">{p.completedCount} / {p.totalModules}</td>
+                        <td className="px-4 py-3"><div className="w-full bg-slate-200 rounded-full h-2"><div className="bg-indigo-600 h-2 rounded-full transition-all duration-300" style={{ width: `${p.progressPercent}%` }}></div></div><div className="text-[10px] font-mono text-slate-500 mt-0.5">{p.progressPercent}%</div></td>
+                        <td className="px-4 py-3"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${p.status === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : p.status === 'Dihentikan (Pelanggaran)' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'}`}>{p.status}</span></td>
+                        <td className="px-4 py-3 text-right font-mono text-xs text-slate-600">{lastTitle}</td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => setInspectingRoadmapStudent(p)} disabled={roadmapLoading} className="rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800" title="Detail modul"><Route className="h-4 w-4" aria-hidden="true" /></button>
+                            <button type="button" onClick={() => handleResetRoadmapModules(p.nis, p.nama)} disabled={roadmapLoading || roadmapActionLoading[p.nis]} className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-800" title="Reset progres"><RotateCcw className="h-4 w-4" aria-hidden="true" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredRoadmap.length === 0 && (
+                    <tr><td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-500">Belum ada data progres roadmap. Klik Segarkan untuk memuat data.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {/* Detail Modal */}
+        {inspectingRoadmapStudent && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4" onClick={() => setInspectingRoadmapStudent(null)}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Detail Progres: {inspectingRoadmapStudent.nama}</h3>
+                  <p className="text-xs text-slate-500">{inspectingRoadmapStudent.nis} · {inspectingRoadmapStudent.kelas}</p>
+                </div>
+                <button type="button" onClick={() => setInspectingRoadmapStudent(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X className="h-4 w-4" aria-hidden="true" /></button>
+              </div>
+              <div className="p-6 overflow-y-auto max-h-[60vh]">
+                {/* Ringkasan */}
+                <div className="mb-6">
+                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Progres Ringkasan</h4>
+                  <div className="flex items-center gap-4">
+                    <div className="flex-1"><div className="w-full bg-slate-200 rounded-full h-3"><div className="bg-indigo-600 h-3 rounded-full" style={{ width: `${inspectingRoadmapStudent.progressPercent}%` }}></div></div><div className="text-xs font-semibold text-slate-900 mt-1">{inspectingRoadmapStudent.progressPercent}% selesai</div></div>
+                    <div className="text-right"><div className="text-2xl font-bold tabular-nums text-indigo-600">{inspectingRoadmapStudent.completedCount}</div><div className="text-xs text-slate-500">dari {inspectingRoadmapStudent.totalModules} modul</div></div>
+                  </div>
+                </div>
+
+                {/* Daftar Modul */}
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50">
+                      <tr>
+                        <th className="px-4 py-3 text-xs font-semibold text-slate-600">Modul</th>
+                        <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Selesai</th>
+                        <th className="px-4 py-3 text-xs font-semibold text-slate-600">Aksi Admin</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {learningModules.map((mod) => {
+                        const done = inspectingRoadmapStudent.completedModules.includes(mod.id);
+                        return (
+                          <tr key={mod.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-3"><div className="font-medium text-slate-900">{mod.title}</div><div className="text-[11px] text-slate-500">{mod.topic} · {mod.duration}</div></td>
+                            <td className="px-4 py-3 text-right"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{done ? 'Selesai' : 'Belum'}</span></td>
+                            <td className="px-4 py-3 text-right"><button type="button" onClick={() => handleToggleRoadmapModule(inspectingRoadmapStudent.nis, mod.id, mod.title, done)} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${done ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>{done ? 'Buka Kembali' : 'Tandai Selesai'}</button></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mt-4 flex items-center gap-2">
+                  <button type="button" onClick={() => { handleResetRoadmapModules(inspectingRoadmapStudent.nis, inspectingRoadmapStudent.nama); setInspectingRoadmapStudent(null); }} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-60"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /><span>Reset Semua Progres</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {/* ==================== 3. KELOLA NILAI (GRADEBOOK) ==================== */}
         {section === 'grades' && (
           <div className="space-y-5">

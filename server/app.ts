@@ -48,6 +48,8 @@ import {
   listStudents,
   listSubmissions,
   markStudentModuleCompleted,
+  unmarkStudentModuleCompleted,
+  resetStudentModules,
   resetAllStudentExamSessions,
   setupInitialTeacherPasscode,
   updateExamSettings,
@@ -609,6 +611,111 @@ export async function createApiApp(): Promise<express.Express> {
       });
     }
     res.json({ ok: true, completedModules: result.completedModules });
+  });
+
+  // --- Admin Roadmap Progress Monitoring & Control ---
+  app.get('/api/admin/learning/progress', requireTeacherAuth, (_req, res) => {
+    const students = listStudents();
+    const modules = listLearningModules();
+    const totalModules = modules.length;
+
+    const progress = students.map((s) => {
+      const completed = Array.isArray(s.completedModules) ? s.completedModules : [];
+      const completedCount = completed.length;
+      const percent =
+        totalModules > 0 ? Math.round((completedCount / totalModules) * 100) : 0;
+      const lastCompletedTitle =
+        completed.length > 0
+          ? modules.find((m) => completed.includes(m.id))?.title ??
+            completed[completed.length - 1]
+          : '-';
+      return {
+        nis: s.nis,
+        nama: s.nama,
+        kelas: s.kelas,
+        bahasa: s.bahasa,
+        completedModules: completed,
+        completedCount,
+        totalModules,
+        progressPercent: percent,
+        lastCompletedTitle,
+        status: s.status,
+        nilai: s.nilai,
+      };
+    });
+
+    progress.sort((a, b) => b.progressPercent - a.progressPercent || a.nama.localeCompare(b.nama));
+
+    res.json({
+      ok: true,
+      totalStudents: students.length,
+      totalModules,
+      progress,
+    });
+  });
+
+  app.post('/api/admin/learning/module', requireTeacherAuth, (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
+    const action = req.body?.action === 'unmark' ? 'unmark' : 'mark';
+    const moduleTitle =
+      typeof req.body?.moduleTitle === 'string' ? req.body.moduleTitle.trim() : moduleId;
+
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NIS siswa dan ID modul wajib diisi.' });
+      return;
+    }
+
+    let result;
+    if (action === 'unmark') {
+      result = unmarkStudentModuleCompleted(nis, moduleId);
+      appendActivityLog({
+        nis,
+        nama: (result.student?.nama ?? 'Siswa'),
+        kelas: (result.student?.kelas ?? '-'),
+        aktivitas: 'Buka Kembali Modul Roadmap',
+        tingkat: 'normal',
+        detail: `Admin membuka kembali modul \"${moduleTitle}\" (${result.completedModules.length} modul selesai).`,
+      });
+    } else {
+      result = markStudentModuleCompleted(nis, moduleId);
+      appendActivityLog({
+        nis,
+        nama: (result.student?.nama ?? 'Siswa'),
+        kelas: (result.student?.kelas ?? '-'),
+        aktivitas: 'Tandai Selesai Modul Roadmap (Admin)',
+        tingkat: 'normal',
+        detail: `Admin menandai modul \"${moduleTitle}\" sebagai selesai (${result.completedModules.length} modul selesai).`,
+      });
+    }
+
+    if (!result.student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    res.json({ ok: true, completedModules: result.completedModules, student: result.student });
+  });
+
+  app.post('/api/admin/learning/reset', requireTeacherAuth, (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    if (!nis) {
+      res.status(400).json({ error: 'NIS siswa wajib diisi.' });
+      return;
+    }
+    const result = resetStudentModules(nis);
+    if (!result.student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    appendActivityLog({
+      nis,
+      nama: result.student.nama,
+      kelas: result.student.kelas,
+      aktivitas: 'Reset Progres Modul Roadmap (Admin)',
+      tingkat: 'warning',
+      detail: `Admin mereset seluruh progres modul roadmap untuk siswa ${result.student.nama} (${result.student.nis}).`,
+    });
+    res.json({ ok: true, completedModules: result.completedModules, student: result.student });
   });
 
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---

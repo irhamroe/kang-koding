@@ -192,6 +192,20 @@ export interface AuthSession {
   examStatus?: ExamStatus;
 }
 
+export interface RoadmapProgressEntry {
+  nis: string;
+  nama: string;
+  kelas: string;
+  bahasa: Language;
+  completedModules: string[];
+  completedCount: number;
+  totalModules: number;
+  progressPercent: number;
+  lastCompletedTitle: string;
+  status: ExamStatus;
+  nilai: number | null;
+}
+
 export interface CodeSubmission {
   id: string;
   submittedAt: string;

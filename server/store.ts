@@ -593,6 +593,57 @@ export function markStudentModuleCompleted(
   return { completedModules: nextCompleted, student: updated };
 }
 
+export function unmarkStudentModuleCompleted(
+  nis: string,
+  moduleId: string,
+): { completedModules: string[]; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const cleanMod = moduleId.trim().slice(0, 120);
+  if (!cleanNis || !cleanMod) {
+    return { completedModules: [], student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { completedModules: [], student: null };
+  }
+  const existing = store.students[idx];
+  const prev = Array.isArray(existing.completedModules) ? existing.completedModules : [];
+  if (!prev.includes(cleanMod)) {
+    return { completedModules: prev, student: existing };
+  }
+  const nextCompleted = prev.filter((m) => m !== cleanMod);
+  const updated: StudentRecord = {
+    ...existing,
+    completedModules: nextCompleted,
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return { completedModules: nextCompleted, student: updated };
+}
+
+export function resetStudentModules(nis: string): { completedModules: string[]; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  if (!cleanNis) {
+    return { completedModules: [], student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { completedModules: [], student: null };
+  }
+  const existing = store.students[idx];
+  const updated: StudentRecord = {
+    ...existing,
+    completedModules: [],
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return { completedModules: [], student: updated };
+}
+
 export function bulkUpsertStudents(
   rows: Array<{
     nis: string;
