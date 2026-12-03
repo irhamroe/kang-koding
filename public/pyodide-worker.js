@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
 let pyodideReady = null;
-let shimsInstalled = false;
+let bridgeInstalled = false;
 const installedMicropipPackages = new Set();
 
 const PYODIDE_BUILTINS_PACKAGES = new Set([
@@ -42,268 +42,19 @@ const PYODIDE_PKG_ALIAS = {
   dateutil: 'python-dateutil',
 };
 
-const SHIM_FILES = {
-  'streamlit.py': `
-import sys
-
-class _SessionState(dict):
-    def __getattr__(self, key):
-        try:
-            return self[key]
-        except KeyError:
-            raise AttributeError(key)
-    def __setattr__(self, key, value):
-        self[key] = value
-
-session_state = _SessionState()
-
-class _CtxProxy:
-    def __init__(self, prefix=""):
-        self._prefix = prefix
-    def __enter__(self):
-        return self
-    def __exit__(self, exc_type, exc, tb):
-        return False
-    def __getattr__(self, name):
-        target = globals().get(name)
-        if callable(target):
-            return target
-        return lambda *a, **kw: None
-
-sidebar = _CtxProxy("[Sidebar]")
-
-def _fmt_val(v):
-    if hasattr(v, "to_string"):
-        try:
-            return v.to_string()
-        except Exception:
-            pass
-    return str(v)
-
-def title(body, *args, **kwargs):
-    print(f"\\n=== {body} ===")
-
-def header(body, *args, **kwargs):
-    print(f"\\n## {body}")
-
-def subheader(body, *args, **kwargs):
-    print(f"\\n### {body}")
-
-def caption(body, *args, **kwargs):
-    print(f"({body})")
-
-def text(body, *args, **kwargs):
-    print(body)
-
-def markdown(body, *args, **kwargs):
-    print(body)
-
-def code(body, language=None, **kwargs):
-    print(f"--- code ({language or 'text'}) ---\\n{body}\\n---")
-
-def write(*args, **kwargs):
-    print(" ".join(_fmt_val(a) for a in args))
-
-def json(body, *args, **kwargs):
-    import json as _json
-    try:
-        print(_json.dumps(body, indent=2, ensure_ascii=False, default=str))
-    except Exception:
-        print(body)
-
-def dataframe(data=None, *args, **kwargs):
-    print(_fmt_val(data))
-
-def table(data=None, *args, **kwargs):
-    print(_fmt_val(data))
-
-def metric(label, value, delta=None, *args, **kwargs):
-    d = f" ({delta})" if delta is not None else ""
-    print(f"[Metric] {label}: {value}{d}")
-
-def success(body, *args, **kwargs):
-    print(f"[SUCCESS] {body}")
-
-def info(body, *args, **kwargs):
-    print(f"[INFO] {body}")
-
-def warning(body, *args, **kwargs):
-    print(f"[WARNING] {body}")
-
-def error(body, *args, **kwargs):
-    print(f"[ERROR] {body}")
-
-def divider():
-    print("-" * 40)
-
-def text_input(label, value="", *args, **kwargs):
-    print(f"[Input] {label} -> {repr(value)}")
-    return value
-
-def text_area(label, value="", *args, **kwargs):
-    print(f"[TextArea] {label} -> {repr(value)}")
-    return value
-
-def number_input(label, min_value=None, max_value=None, value=0, *args, **kwargs):
-    val = value if value is not None else (min_value if min_value is not None else 0)
-    print(f"[NumberInput] {label} -> {val}")
-    return val
-
-def slider(label, min_value=0, max_value=100, value=None, *args, **kwargs):
-    val = value if value is not None else min_value
-    print(f"[Slider] {label} -> {val}")
-    return val
-
-def selectbox(label, options=(), index=0, *args, **kwargs):
-    opts = list(options)
-    val = opts[index] if 0 <= index < len(opts) else (opts[0] if opts else None)
-    print(f"[Selectbox] {label} -> {val}")
-    return val
-
-def multiselect(label, options=(), default=None, *args, **kwargs):
-    val = list(default) if default is not None else []
-    print(f"[Multiselect] {label} -> {val}")
-    return val
-
-def radio(label, options=(), index=0, *args, **kwargs):
-    opts = list(options)
-    val = opts[index] if 0 <= index < len(opts) else (opts[0] if opts else None)
-    print(f"[Radio] {label} -> {val}")
-    return val
-
-def checkbox(label, value=False, *args, **kwargs):
-    print(f"[Checkbox] {label} -> {value}")
-    return bool(value)
-
-def button(label, *args, **kwargs):
-    print(f"[Button] {label}")
-    return False
-
-def form_submit_button(label="Submit", *args, **kwargs):
-    print(f"[SubmitButton] {label}")
-    return False
-
-def columns(spec, *args, **kwargs):
-    count = spec if isinstance(spec, int) else len(spec)
-    return [_CtxProxy(f"[Col {i+1}]") for i in range(max(1, count))]
-
-def tabs(tab_names, *args, **kwargs):
-    return [_CtxProxy(f"[Tab {name}]") for name in tab_names]
-
-def expander(label, *args, **kwargs):
-    print(f"\\n[Expander: {label}]")
-    return _CtxProxy()
-
-def form(key, *args, **kwargs):
-    return _CtxProxy()
-
-def container(*args, **kwargs):
-    return _CtxProxy()
-
-def spinner(text="Loading...", *args, **kwargs):
-    return _CtxProxy()
-
-def pyplot(fig=None, *args, **kwargs):
-    print("[Chart] Matplotlib figure dirender (mode terminal).")
-
-def line_chart(data=None, *args, **kwargs):
-    print("[Chart] Line chart:", _fmt_val(data))
-
-def bar_chart(data=None, *args, **kwargs):
-    print("[Chart] Bar chart:", _fmt_val(data))
-
-def set_page_config(*args, **kwargs):
-    pass
-
-def cache_data(func=None, **kwargs):
-    if func is None:
-        return lambda f: f
-    return func
-
-def cache_resource(func=None, **kwargs):
-    if func is None:
-        return lambda f: f
-    return func
-
-def stop():
-    raise SystemExit(0)
-
-def rerun():
-    pass
-`,
-  'gradio.py': `
-class _Component:
-    def __init__(self, kind, *args, **kwargs):
-        self.kind = kind
-        self.label = kwargs.get("label") or (args[0] if args and isinstance(args[0], str) else kind)
-        self.value = kwargs.get("value")
-    def click(self, *args, **kwargs):
-        return self
-    def change(self, *args, **kwargs):
-        return self
-    def submit(self, *args, **kwargs):
-        return self
-    def __enter__(self):
-        return self
-    def __exit__(self, exc_type, exc, tb):
-        return False
-
-class Blocks(_Component):
-    def __init__(self, title="Gradio App", *args, **kwargs):
-        super().__init__("Blocks", *args, **kwargs)
-        self.title = title
-    def launch(self, *args, **kwargs):
-        print(f"[Gradio] Blocks '{self.title}' siap (simulasi terminal browser).")
-        return self
-
-class Interface:
-    def __init__(self, fn=None, inputs=None, outputs=None, title=None, description=None, **kwargs):
-        self.fn = fn
-        self.inputs = inputs
-        self.outputs = outputs
-        self.title = title or "Gradio Interface"
-        self.description = description
-    def launch(self, *args, **kwargs):
-        print(f"[Gradio] Interface '{self.title}' siap (simulasi terminal browser).")
-        if self.description:
-            print(f"  Deskripsi: {self.description}")
-        return self
-
-def Row(*args, **kwargs): return _Component("Row", *args, **kwargs)
-def Column(*args, **kwargs): return _Component("Column", *args, **kwargs)
-def Tab(*args, **kwargs): return _Component("Tab", *args, **kwargs)
-def Group(*args, **kwargs): return _Component("Group", *args, **kwargs)
-def Textbox(*args, **kwargs): return _Component("Textbox", *args, **kwargs)
-def Number(*args, **kwargs): return _Component("Number", *args, **kwargs)
-def Slider(*args, **kwargs): return _Component("Slider", *args, **kwargs)
-def Dropdown(*args, **kwargs): return _Component("Dropdown", *args, **kwargs)
-def Checkbox(*args, **kwargs): return _Component("Checkbox", *args, **kwargs)
-def Radio(*args, **kwargs): return _Component("Radio", *args, **kwargs)
-def Dataframe(*args, **kwargs): return _Component("Dataframe", *args, **kwargs)
-def Markdown(value="", *args, **kwargs):
-    if value:
-        print(value)
-    return _Component("Markdown", value, *args, **kwargs)
-def Button(*args, **kwargs): return _Component("Button", *args, **kwargs)
-def Image(*args, **kwargs): return _Component("Image", *args, **kwargs)
-def Plot(*args, **kwargs): return _Component("Plot", *args, **kwargs)
-def JSON(*args, **kwargs): return _Component("JSON", *args, **kwargs)
-def Label(*args, **kwargs): return _Component("Label", *args, **kwargs)
-
-__version__ = "4.0.0-browser"
-`,
-};
-
 async function ensurePyodide() {
   if (!pyodideReady) {
     pyodideReady = (async () => {
       try {
         importScripts(`${PYODIDE_CDN}pyodide.js`);
         const pyodide = await loadPyodide({ indexURL: PYODIDE_CDN });
-        if (!shimsInstalled) {
-          for (const [filename, content] of Object.entries(SHIM_FILES)) {
-            pyodide.FS.writeFile(filename, content.trimStart());
+        if (!bridgeInstalled) {
+          const bridgeResp = await fetch('/kk_ui_bridge.py?v=1');
+          if (!bridgeResp.ok) {
+            throw new Error('Gagal memuat modul UI bridge Python.');
           }
+          const bridgeSource = await bridgeResp.text();
+          pyodide.FS.writeFile('kk_ui_bridge.py', bridgeSource);
           await pyodide.runPythonAsync(`
 import os, sys, warnings
 os.environ["MPLBACKEND"] = "Agg"
@@ -312,12 +63,12 @@ warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*P
 if "." not in sys.path:
     sys.path.insert(0, ".")
 `);
-          shimsInstalled = true;
+          bridgeInstalled = true;
         }
         return pyodide;
       } catch (err) {
         pyodideReady = null;
-        shimsInstalled = false;
+        bridgeInstalled = false;
         throw err;
       }
     })();
@@ -343,7 +94,7 @@ except SyntaxError:
 _stdlib = getattr(sys, "stdlib_module_names", set())
 _out = []
 for _m in _mods:
-    if _m not in _stdlib and _m not in ("streamlit", "gradio") and _m not in _out:
+    if _m not in _stdlib and _m not in ("streamlit", "gradio", "kk_ui_bridge") and _m not in _out:
         _out.append(_m)
 json.dumps(_out)
 `);
@@ -394,7 +145,19 @@ json.dumps(_out)
 }
 
 self.onmessage = async (e) => {
-  const { id, mode, code, ctrlSab, dataSab, breakpoints } = e.data;
+  const {
+    id,
+    mode,
+    code,
+    ctrlSab,
+    dataSab,
+    breakpoints,
+    uiSessionKey = 'default',
+    widgetValues = {},
+    clickedButton = null,
+    resetUiSession = true,
+    gradioAction = null,
+  } = e.data;
   const startedAt = Date.now();
   let pyodide = null;
 
@@ -438,6 +201,14 @@ self.onmessage = async (e) => {
       pyodide.globals.set('__kk_emit_stderr', (s) => {
         self.postMessage({ id, type: 'stderr', text: String(s) });
       });
+      pyodide.globals.set('__kk_emit_ui', (jsonStr) => {
+        try {
+          const payload = JSON.parse(String(jsonStr));
+          self.postMessage({ id, type: 'ui', payload });
+        } catch {
+          // Ignore malformed UI payload
+        }
+      });
       pyodide.globals.set('__kk_wait_input', (prompt) => {
         if (!ctrl || !dataBytes) {
           throw new Error('Browser tidak mendukung SharedArrayBuffer untuk input() interaktif.');
@@ -455,9 +226,20 @@ self.onmessage = async (e) => {
         return new TextDecoder().decode(slice);
       });
       pyodide.globals.set('__kk_source', code);
+      pyodide.globals.set(
+        '__kk_ui_opts_json',
+        JSON.stringify({
+          sessionKey: uiSessionKey,
+          widgetValues,
+          clickedButton,
+          resetSession: resetUiSession,
+          gradioAction,
+        }),
+      );
 
       await pyodide.runPythonAsync(`
-import builtins, sys, traceback, warnings
+import builtins, json, sys, traceback, warnings
+import kk_ui_bridge
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
@@ -481,9 +263,35 @@ def _kk_input(prompt=""):
 
 builtins.input = _kk_input
 
+_ui_opts = json.loads(__kk_ui_opts_json)
+
 try:
+    if _ui_opts.get("gradioAction"):
+        _ga = _ui_opts["gradioAction"]
+        kk_ui_bridge.invoke_gradio_handler(_ga.get("handlerId"), _ga.get("args", []))
+
     _compiled = compile(__kk_source, "main.py", "exec")
-    exec(_compiled, {"__name__": "__main__", "__file__": "main.py", "__builtins__": builtins})
+    _max_reruns = 3
+    _clicked = _ui_opts.get("clickedButton")
+    _reset = bool(_ui_opts.get("resetSession", True))
+
+    for _attempt in range(_max_reruns):
+        _finalize_ui = kk_ui_bridge.install_ui_bridges(
+            session_key=_ui_opts.get("sessionKey", "default"),
+            widget_values=_ui_opts.get("widgetValues") or {},
+            clicked_button=_clicked,
+            reset_session=_reset,
+        )
+        try:
+            exec(_compiled, {"__name__": "__main__", "__file__": "main.py", "__builtins__": builtins})
+            _ui_payload = _finalize_ui()
+            if _ui_payload is not None:
+                __kk_emit_ui(json.dumps(_ui_payload, ensure_ascii=False))
+            break
+        except kk_ui_bridge._KKRerunSignal:
+            _clicked = None
+            _reset = False
+            continue
 except Exception as _exc:
     if "__KK_CANCELLED__" in str(_exc):
         raise SystemExit(1)
@@ -506,6 +314,7 @@ finally:
       pyodide.globals.set('__kk_bps', JSON.stringify(breakpoints || []));
       const jsonOut = await pyodide.runPythonAsync(`
 import io, json, sys, traceback, warnings
+import kk_ui_bridge
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
@@ -516,6 +325,8 @@ _truncated = False
 _stdout_buf = io.StringIO()
 _stderr_buf = io.StringIO()
 _MAX_STEPS = 350
+
+kk_ui_bridge.install_ui_bridges(session_key="debug", reset_session=True)
 
 def _fmt(val):
     try:

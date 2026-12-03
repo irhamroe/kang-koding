@@ -1158,6 +1158,8 @@ export type InteractiveEvent =
   | { type: 'stdout'; text: string }
   | { type: 'stderr'; text: string }
   | { type: 'input'; prompt: string }
+  | { type: 'ui'; payload: unknown }
+  | { type: 'ui_ready'; executionTimeMs: number }
   | {
       type: 'done';
       success: boolean;
@@ -1185,16 +1187,24 @@ interface InteractiveSession {
 
 const INTERACTIVE_COMPUTE_TIMEOUT_MS = 25_000;
 const INTERACTIVE_INPUT_IDLE_TIMEOUT_MS = 300_000;
+const MAX_INTERACTIVE_STREAM_BYTES = 2_000_000;
 const INTERACTIVE_MARKER_PREFIX = '\x00__KK_INPUT_REQ__:';
+const INTERACTIVE_UI_PREFIX = '\x00__KK_UI_EVENT__:';
+const INTERACTIVE_UI_READY_PREFIX = '\x00__KK_UI_READY__:';
 const interactiveSessions = new Map<string, InteractiveSession>();
 
 const PYTHON_INTERACTIVE_RUNNER = `
-import builtins, json, os, sys, traceback
+import builtins, json, os, sys, time, traceback, warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning, message=r"(?s).*Pyarrow.*")
 
 target = sys.argv[1]
 target_dir = os.path.dirname(os.path.abspath(target))
 if target_dir not in sys.path:
     sys.path.insert(0, target_dir)
+
+import kk_ui_bridge
 
 def _kk_input(prompt=""):
     sys.stdout.flush()
@@ -1212,10 +1222,59 @@ builtins.input = _kk_input
 with open(target, "r", encoding="utf-8") as _f:
     _src = _f.read()
 
-_globals = {"__name__": "__main__", "__file__": "main.py", "__builtins__": builtins}
+_compiled = compile(_src, "main.py", "exec")
+
+def _run_once(widget_values=None, clicked_button=None, reset_session=True, gradio_action=None):
+    t0 = time.time()
+    if gradio_action:
+        kk_ui_bridge.invoke_gradio_handler(gradio_action.get("handlerId"), gradio_action.get("args", []))
+    _clicked = clicked_button
+    _reset = reset_session
+    for _ in range(3):
+        _finalize_ui = kk_ui_bridge.install_ui_bridges(
+            session_key="local",
+            widget_values=widget_values or {},
+            clicked_button=_clicked,
+            reset_session=_reset,
+        )
+        try:
+            exec(_compiled, {"__name__": "__main__", "__file__": "main.py", "__builtins__": builtins})
+            ui_payload = _finalize_ui()
+            sys.stdout.flush()
+            sys.stderr.flush()
+            if ui_payload is not None:
+                sys.__stdout__.write("\\x00__KK_UI_EVENT__:" + json.dumps(ui_payload, ensure_ascii=False) + "\\x00\\n")
+                sys.__stdout__.write("\\x00__KK_UI_READY__:" + json.dumps({"executionTimeMs": int((time.time() - t0) * 1000)}) + "\\x00\\n")
+                sys.__stdout__.flush()
+                return True
+            return False
+        except kk_ui_bridge._KKRerunSignal:
+            _clicked = None
+            _reset = False
+            continue
+    return False
+
 try:
-    _compiled = compile(_src, "main.py", "exec")
-    exec(_compiled, _globals)
+    _has_ui = _run_once(reset_session=True)
+    while _has_ui:
+        _line = sys.stdin.readline()
+        if not _line:
+            break
+        _line = _line.strip()
+        if not _line:
+            continue
+        try:
+            _cmd = json.loads(_line)
+        except Exception:
+            continue
+        if _cmd.get("action") == "stop":
+            break
+        _run_once(
+            widget_values=_cmd.get("widgetValues") or {},
+            clicked_button=_cmd.get("clickedButton"),
+            reset_session=bool(_cmd.get("resetSession", False)),
+            gradio_action=_cmd.get("gradioAction"),
+        )
 except SystemExit:
     raise
 except BaseException:
@@ -1309,14 +1368,29 @@ function finishInteractiveSession(
     interactiveSessions.delete(session.id);
     fs.rm(session.dir, { recursive: true, force: true }).catch(() => {});
   }, 60_000);
+  session.cleanupTimer.unref?.();
 }
 
 function processInteractiveStdoutChunk(session: InteractiveSession, chunkText: string): void {
   session.stdoutBuffer += chunkText;
+  const markers = [
+    INTERACTIVE_MARKER_PREFIX,
+    INTERACTIVE_UI_PREFIX,
+    INTERACTIVE_UI_READY_PREFIX,
+  ];
 
   while (session.stdoutBuffer.length > 0) {
-    const startIdx = session.stdoutBuffer.indexOf(INTERACTIVE_MARKER_PREFIX);
-    if (startIdx === -1) {
+    let earliestIdx = -1;
+    let matchedPrefix = '';
+    for (const prefix of markers) {
+      const idx = session.stdoutBuffer.indexOf(prefix);
+      if (idx !== -1 && (earliestIdx === -1 || idx < earliestIdx)) {
+        earliestIdx = idx;
+        matchedPrefix = prefix;
+      }
+    }
+
+    if (earliestIdx === -1) {
       const lastNull = session.stdoutBuffer.lastIndexOf('\x00');
       if (lastNull !== -1) {
         const safeText = session.stdoutBuffer.slice(0, lastNull);
@@ -1334,21 +1408,20 @@ function processInteractiveStdoutChunk(session: InteractiveSession, chunkText: s
       break;
     }
 
-    if (startIdx > 0) {
-      const before = session.stdoutBuffer.slice(0, startIdx);
-      session.stdoutBuffer = session.stdoutBuffer.slice(startIdx);
+    if (earliestIdx > 0) {
+      const before = session.stdoutBuffer.slice(0, earliestIdx);
+      session.stdoutBuffer = session.stdoutBuffer.slice(earliestIdx);
       if (before) {
         emitInteractiveEvent(session, { type: 'stdout', text: before });
       }
     }
 
-    const endIdx = session.stdoutBuffer.indexOf('\x00', INTERACTIVE_MARKER_PREFIX.length);
+    const endIdx = session.stdoutBuffer.indexOf('\x00', matchedPrefix.length);
     if (endIdx === -1) {
-      // Wait for the rest of the sentinel marker
       break;
     }
 
-    const jsonRaw = session.stdoutBuffer.slice(INTERACTIVE_MARKER_PREFIX.length, endIdx);
+    const jsonRaw = session.stdoutBuffer.slice(matchedPrefix.length, endIdx);
     let afterEnd = endIdx + 1;
     if (session.stdoutBuffer.startsWith('\r\n', afterEnd)) {
       afterEnd += 2;
@@ -1357,16 +1430,37 @@ function processInteractiveStdoutChunk(session: InteractiveSession, chunkText: s
     }
     session.stdoutBuffer = session.stdoutBuffer.slice(afterEnd);
 
-    let prompt = '';
-    try {
-      prompt = String(JSON.parse(jsonRaw));
-    } catch {
-      prompt = '';
+    if (matchedPrefix === INTERACTIVE_MARKER_PREFIX) {
+      let prompt = '';
+      try {
+        prompt = String(JSON.parse(jsonRaw));
+      } catch {
+        prompt = '';
+      }
+      session.waitingForInput = true;
+      armInteractiveIdleTimer(session);
+      emitInteractiveEvent(session, { type: 'input', prompt });
+    } else if (matchedPrefix === INTERACTIVE_UI_PREFIX) {
+      try {
+        const payload = JSON.parse(jsonRaw);
+        emitInteractiveEvent(session, { type: 'ui', payload });
+      } catch {
+        // Ignore malformed UI payload
+      }
+    } else if (matchedPrefix === INTERACTIVE_UI_READY_PREFIX) {
+      let executionTimeMs = Date.now() - session.startedAt;
+      try {
+        const parsed = JSON.parse(jsonRaw) as { executionTimeMs?: number };
+        if (typeof parsed.executionTimeMs === 'number') {
+          executionTimeMs = parsed.executionTimeMs;
+        }
+      } catch {
+        // Use fallback elapsed
+      }
+      session.waitingForInput = true;
+      armInteractiveIdleTimer(session);
+      emitInteractiveEvent(session, { type: 'ui_ready', executionTimeMs });
     }
-
-    session.waitingForInput = true;
-    armInteractiveIdleTimer(session);
-    emitInteractiveEvent(session, { type: 'input', prompt });
   }
 }
 
@@ -1388,8 +1482,11 @@ export async function startInteractivePythonSession(
 
   const pyFile = path.join(dir, 'main.py');
   const runnerFile = path.join(dir, 'kk_runner.py');
+  const bridgeSrcPath = path.resolve(process.cwd(), 'public', 'kk_ui_bridge.py');
+  const bridgeDestPath = path.join(dir, 'kk_ui_bridge.py');
   await fs.writeFile(pyFile, code, 'utf-8');
   await fs.writeFile(runnerFile, PYTHON_INTERACTIVE_RUNNER, 'utf-8');
+  await fs.copyFile(bridgeSrcPath, bridgeDestPath);
 
   const pythonBin = resolvePythonExecutable();
   const env = buildProcessEnv(pythonBin, dir, libsDir);
@@ -1423,8 +1520,10 @@ export async function startInteractivePythonSession(
 
   child.stdout.on('data', (chunk: Buffer) => {
     if (session.finished) return;
-    if (session.totalOutputBytes >= MAX_OUTPUT_BYTES) return;
-    const text = chunk.toString('utf-8').slice(0, MAX_OUTPUT_BYTES - session.totalOutputBytes);
+    if (session.totalOutputBytes >= MAX_INTERACTIVE_STREAM_BYTES) return;
+    const text = chunk
+      .toString('utf-8')
+      .slice(0, MAX_INTERACTIVE_STREAM_BYTES - session.totalOutputBytes);
     session.totalOutputBytes += text.length;
     processInteractiveStdoutChunk(session, text);
   });
@@ -1488,6 +1587,34 @@ export function sendInteractiveInput(
     return { ok: true };
   } catch {
     return { ok: false, error: 'Gagal mengirim input ke proses Python.' };
+  }
+}
+
+export function sendInteractiveUiAction(
+  sessionId: string,
+  actionPayload: {
+    action?: string;
+    widgetValues?: Record<string, unknown>;
+    clickedButton?: string | null;
+    resetSession?: boolean;
+    gradioAction?: { handlerId: string; args: unknown[] } | null;
+  },
+): { ok: boolean; error?: string } {
+  const session = interactiveSessions.get(sessionId);
+  if (!session) {
+    return { ok: false, error: 'Sesi UI tidak ditemukan atau sudah berakhir.' };
+  }
+  if (session.finished) {
+    return { ok: false, error: 'Program UI sudah berhenti.' };
+  }
+
+  session.waitingForInput = false;
+  armInteractiveComputeTimer(session);
+  try {
+    session.child.stdin.write(JSON.stringify(actionPayload) + '\n');
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Gagal mengirim aksi UI ke Python.' };
   }
 }
 

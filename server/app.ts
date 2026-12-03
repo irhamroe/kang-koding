@@ -5,6 +5,7 @@ import {
   debugCode,
   runCode,
   sendInteractiveInput,
+  sendInteractiveUiAction,
   startInteractivePythonSession,
   stopInteractiveSession,
   subscribeInteractiveSession,
@@ -397,6 +398,32 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
     const result = sendInteractiveInput(sessionId, input);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/compile/interactive/ui-action', (req, res) => {
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
+    if (!sessionId) {
+      res.status(400).json({ error: 'Session ID tidak valid.' });
+      return;
+    }
+    const result = sendInteractiveUiAction(sessionId, {
+      action: typeof req.body?.action === 'string' ? req.body.action : 'rerun',
+      widgetValues:
+        req.body?.widgetValues && typeof req.body.widgetValues === 'object'
+          ? (req.body.widgetValues as Record<string, unknown>)
+          : {},
+      clickedButton: typeof req.body?.clickedButton === 'string' ? req.body.clickedButton : null,
+      resetSession: Boolean(req.body?.resetSession),
+      gradioAction:
+        req.body?.gradioAction && typeof req.body.gradioAction === 'object'
+          ? (req.body.gradioAction as { handlerId: string; args: unknown[] })
+          : null,
+    });
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;

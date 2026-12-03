@@ -203,3 +203,71 @@ export interface CodeSubmission {
   gradedAt?: string;
 }
 
+export type UiNode =
+  | {
+      id: string;
+      kind: 'title' | 'header' | 'subheader' | 'text' | 'markdown' | 'caption';
+      text: string;
+    }
+  | { id: string; kind: 'code'; code: string; language?: string }
+  | { id: string; kind: 'alert'; variant: 'success' | 'info' | 'warning' | 'error'; text: string }
+  | { id: string; kind: 'divider' }
+  | { id: string; kind: 'metric'; label: string; value: string; delta?: string }
+  | { id: string; kind: 'table'; columns: string[]; rows: string[][] }
+  | { id: string; kind: 'json'; value: unknown }
+  | { id: string; kind: 'image'; src: string; caption?: string }
+  | { id: string; kind: 'columns'; columns: UiNode[][] }
+  | {
+      id: string;
+      kind: 'container';
+      title?: string;
+      variant?: 'sidebar' | 'expander' | 'box' | 'row' | 'column';
+      children: UiNode[];
+    }
+  | { id: string; kind: 'tabs'; labels: string[]; children: UiNode[][] }
+  | { id: string; kind: 'text_input'; label: string; value: string; placeholder?: string }
+  | { id: string; kind: 'text_area'; label: string; value: string; placeholder?: string }
+  | {
+      id: string;
+      kind: 'number_input';
+      label: string;
+      value: number;
+      min?: number;
+      max?: number;
+      step?: number;
+    }
+  | {
+      id: string;
+      kind: 'slider';
+      label: string;
+      value: number;
+      min: number;
+      max: number;
+      step?: number;
+    }
+  | { id: string; kind: 'selectbox'; label: string; options: string[]; value: string }
+  | { id: string; kind: 'radio'; label: string; options: string[]; value: string }
+  | { id: string; kind: 'checkbox'; label: string; value: boolean }
+  | {
+      id: string;
+      kind: 'button';
+      label: string;
+      primary?: boolean;
+      handlerId?: string;
+      inputIds?: string[];
+      outputIds?: string[];
+    }
+  | {
+      id: string;
+      kind: 'output_box';
+      label: string;
+      value?: string;
+      table?: { columns: string[]; rows: string[][] };
+      image?: string;
+    };
+
+export interface UiPreviewPayload {
+  framework: 'streamlit' | 'gradio' | 'chart';
+  components: UiNode[];
+}
+

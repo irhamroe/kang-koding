@@ -1,16 +1,25 @@
 import skulptStdlibUrl from 'skulpt/dist/skulpt-stdlib.js?url';
 import skulptUrl from 'skulpt/dist/skulpt.min.js?url';
-import type { AnalysisResult, DebugResult, DiagnosticItem } from '../types';
+import type { AnalysisResult, DebugResult, DiagnosticItem, UiPreviewPayload } from '../types';
 
 export interface BrowserPythonController {
   submitInput: (value: string) => void;
   stop: () => void;
 }
 
+export interface BrowserUiOptions {
+  uiSessionKey?: string;
+  widgetValues?: Record<string, unknown>;
+  clickedButton?: string | null;
+  resetUiSession?: boolean;
+  gradioAction?: { handlerId: string; args: unknown[] } | null;
+}
+
 interface InteractiveCallbacks {
   onStdout: (text: string) => void;
   onStderr: (text: string) => void;
   onInputRequest: (prompt: string) => void;
+  onUiRender?: (payload: UiPreviewPayload) => void;
   onStatus?: (message: string) => void;
   onDone: (result: { success: boolean; executionTimeMs: number; stopped?: boolean }) => void;
 }
@@ -123,6 +132,7 @@ function requiresPyodideRuntime(code: string): boolean {
 function startPyodideInteractive(
   code: string,
   callbacks: InteractiveCallbacks,
+  uiOptions?: BrowserUiOptions,
 ): BrowserPythonController {
   const id = jobSeq++;
   let cancelled = false;
@@ -156,6 +166,7 @@ function startPyodideInteractive(
       type: string;
       text?: string;
       prompt?: string;
+      payload?: UiPreviewPayload;
       success?: boolean;
       executionTimeMs?: number;
       stopped?: boolean;
@@ -168,6 +179,8 @@ function startPyodideInteractive(
       callbacks.onStdout(msg.text);
     } else if (msg.type === 'stderr' && msg.text) {
       callbacks.onStderr(msg.text);
+    } else if (msg.type === 'ui' && msg.payload) {
+      callbacks.onUiRender?.(msg.payload);
     } else if (msg.type === 'input') {
       callbacks.onInputRequest(msg.prompt ?? '');
     } else if (msg.type === 'init_error') {
@@ -198,7 +211,18 @@ function startPyodideInteractive(
 
   worker.addEventListener('message', handleMessage);
   worker.addEventListener('error', handleError);
-  worker.postMessage({ id, mode: 'run', code, ctrlSab, dataSab });
+  worker.postMessage({
+    id,
+    mode: 'run',
+    code,
+    ctrlSab,
+    dataSab,
+    uiSessionKey: uiOptions?.uiSessionKey ?? 'default',
+    widgetValues: uiOptions?.widgetValues ?? {},
+    clickedButton: uiOptions?.clickedButton ?? null,
+    resetUiSession: uiOptions?.resetUiSession ?? true,
+    gradioAction: uiOptions?.gradioAction ?? null,
+  });
 
   return {
     submitInput: (value: string) => {
@@ -230,9 +254,10 @@ function startPyodideInteractive(
 export function startBrowserPythonInteractive(
   code: string,
   callbacks: InteractiveCallbacks,
+  uiOptions?: BrowserUiOptions,
 ): BrowserPythonController {
   if (requiresPyodideRuntime(code)) {
-    return startPyodideInteractive(code, callbacks);
+    return startPyodideInteractive(code, callbacks, uiOptions);
   }
 
   let cancelled = false;
@@ -383,7 +408,7 @@ export async function analyzeBrowserPython(code: string): Promise<AnalysisResult
 
 function getPyodideWorker(): Worker {
   if (!sharedPyodideWorker) {
-    sharedPyodideWorker = new Worker('/pyodide-worker.js?v=3');
+    sharedPyodideWorker = new Worker('/pyodide-worker.js?v=4');
   }
   return sharedPyodideWorker;
 }

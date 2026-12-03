@@ -17,14 +17,22 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { AnalysisResult, AuthSession, DebugResult, DebugStep } from '../types';
+import type {
+  AnalysisResult,
+  AuthSession,
+  DebugResult,
+  DebugStep,
+  UiPreviewPayload,
+} from '../types';
 import {
   analyzeBrowserPython,
   debugBrowserPython,
   startBrowserPythonInteractive,
   type BrowserPythonController,
+  type BrowserUiOptions,
 } from '../utils/browserPython';
 import CodeEditor from './CodeEditor';
+import UiPreviewPanel from './UiPreviewPanel';
 
 type FontSizeOption = 'sm' | 'base' | 'lg';
 type TerminalStatus = 'idle' | 'running' | 'waiting_input' | 'success' | 'error';
@@ -68,6 +76,8 @@ export default function PythonCompilerView({
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState<string>('');
   const [elapsedMs, setElapsedMs] = useState<number>(0);
+  const [uiPreview, setUiPreview] = useState<UiPreviewPayload | null>(null);
+  const [isUiUpdating, setIsUiUpdating] = useState<boolean>(false);
 
   // Visualize (step-by-step debugger) mode
   const [showVisualize, setShowVisualize] = useState<boolean>(false);
@@ -80,6 +90,7 @@ export default function PythonCompilerView({
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
 
   const sessionIdRef = useRef<string | null>(null);
+  const uiSessionKeyRef = useRef<string>(`ui-${Date.now()}`);
   const browserRunnerRef = useRef<BrowserPythonController | null>(null);
   const useBrowserFallbackRef = useRef<boolean>(false);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -215,29 +226,38 @@ export default function PythonCompilerView({
   }, [code, triggerAnalysis]);
 
   const runInBrowserPython = useCallback(
-    (source: string) => {
-      browserRunnerRef.current = startBrowserPythonInteractive(source, {
-        onStatus: (msg) => setStatusDetail(msg),
-        onStdout: (text) => appendSegment('stdout', text),
-        onStderr: (text) => appendSegment('stderr', text),
-        onInputRequest: (prompt) => {
-          setPendingPrompt(prompt);
-          setInputValue('');
-          setStatus('waiting_input');
+    (source: string, uiOptions?: BrowserUiOptions) => {
+      browserRunnerRef.current = startBrowserPythonInteractive(
+        source,
+        {
+          onStatus: (msg) => setStatusDetail(msg),
+          onStdout: (text) => appendSegment('stdout', text),
+          onStderr: (text) => appendSegment('stderr', text),
+          onUiRender: (payload) => {
+            setUiPreview(payload);
+            setIsUiUpdating(false);
+          },
+          onInputRequest: (prompt) => {
+            setPendingPrompt(prompt);
+            setInputValue('');
+            setStatus('waiting_input');
+          },
+          onDone: (res) => {
+            browserRunnerRef.current = null;
+            setStatusDetail('');
+            setIsUiUpdating(false);
+            setPendingPrompt(null);
+            setElapsedMs(res.executionTimeMs);
+            if (res.stopped) {
+              appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
+              setStatus('error');
+            } else {
+              setStatus(res.success ? 'success' : 'error');
+            }
+          },
         },
-        onDone: (res) => {
-          browserRunnerRef.current = null;
-          setStatusDetail('');
-          setPendingPrompt(null);
-          setElapsedMs(res.executionTimeMs);
-          if (res.stopped) {
-            appendSegment('info', '\n[Program dihentikan oleh pengguna]\n');
-            setStatus('error');
-          } else {
-            setStatus(res.success ? 'success' : 'error');
-          }
-        },
-      });
+        uiOptions,
+      );
     },
     [appendSegment],
   );
@@ -255,6 +275,9 @@ export default function PythonCompilerView({
     setShowVisualize(false);
     setDebugStepIdx(-1);
     setOutputSegments([]);
+    setUiPreview(null);
+    setIsUiUpdating(false);
+    uiSessionKeyRef.current = `ui-${Date.now()}`;
     setPendingPrompt(null);
     setInputValue('');
     setStatusDetail('');
@@ -270,7 +293,10 @@ export default function PythonCompilerView({
     setStatus('running');
 
     if (useBrowserFallbackRef.current) {
-      runInBrowserPython(code);
+      runInBrowserPython(code, {
+        uiSessionKey: uiSessionKeyRef.current,
+        resetUiSession: true,
+      });
       return;
     }
 
@@ -291,14 +317,20 @@ export default function PythonCompilerView({
       };
       if (resp.ok && data.fallbackBrowserPython) {
         useBrowserFallbackRef.current = true;
-        runInBrowserPython(code);
+        runInBrowserPython(code, {
+          uiSessionKey: uiSessionKeyRef.current,
+          resetUiSession: true,
+        });
         return;
       }
 
       if (!resp.ok || !data.sessionId) {
         if (resp.status >= 500) {
           useBrowserFallbackRef.current = true;
-          runInBrowserPython(code);
+          runInBrowserPython(code, {
+            uiSessionKey: uiSessionKeyRef.current,
+            resetUiSession: true,
+          });
           return;
         }
         appendSegment('stderr', data.error || 'Gagal menjalankan program Python.\n');
@@ -334,6 +366,35 @@ export default function PythonCompilerView({
         }
       });
 
+      es.addEventListener('ui', (event) => {
+        try {
+          const dataObj = JSON.parse((event as MessageEvent).data) as {
+            payload?: UiPreviewPayload;
+          };
+          if (dataObj.payload) {
+            setUiPreview(dataObj.payload);
+            setIsUiUpdating(false);
+          }
+        } catch {
+          // Ignore malformed UI payload
+        }
+      });
+
+      es.addEventListener('ui_ready', (event) => {
+        setIsUiUpdating(false);
+        setStatus('success');
+        try {
+          const dataObj = JSON.parse((event as MessageEvent).data) as {
+            executionTimeMs?: number;
+          };
+          if (typeof dataObj.executionTimeMs === 'number') {
+            setElapsedMs(dataObj.executionTimeMs);
+          }
+        } catch {
+          // Ignore elapsed parse error
+        }
+      });
+
       es.addEventListener('input', (event) => {
         try {
           const payload = JSON.parse((event as MessageEvent).data) as { prompt?: string };
@@ -353,6 +414,7 @@ export default function PythonCompilerView({
         }
         sessionIdRef.current = null;
         setPendingPrompt(null);
+        setIsUiUpdating(false);
         try {
           const payload = JSON.parse((event as MessageEvent).data) as {
             success?: boolean;
@@ -379,12 +441,92 @@ export default function PythonCompilerView({
           eventSourceRef.current = null;
           sessionIdRef.current = null;
           setPendingPrompt(null);
+          setIsUiUpdating(false);
           setStatus((prev) => (prev === 'running' || prev === 'waiting_input' ? 'error' : prev));
         }
       };
     } catch {
       useBrowserFallbackRef.current = true;
-      runInBrowserPython(code);
+      runInBrowserPython(code, {
+        uiSessionKey: uiSessionKeyRef.current,
+        resetUiSession: true,
+      });
+    }
+  };
+
+  const handleStreamlitUiAction = async (
+    nextWidgetValues: Record<string, unknown>,
+    clickedButtonId: string | null,
+  ) => {
+    setIsUiUpdating(true);
+    if (useBrowserFallbackRef.current) {
+      runInBrowserPython(code, {
+        uiSessionKey: uiSessionKeyRef.current,
+        widgetValues: nextWidgetValues,
+        clickedButton: clickedButtonId,
+        resetUiSession: false,
+      });
+      return;
+    }
+
+    const activeId = sessionIdRef.current;
+    if (!activeId) {
+      setIsUiUpdating(false);
+      return;
+    }
+    try {
+      await fetch('/api/compile/interactive/ui-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activeId,
+          action: 'rerun',
+          widgetValues: nextWidgetValues,
+          clickedButton: clickedButtonId,
+          resetSession: false,
+        }),
+      });
+    } catch {
+      setIsUiUpdating(false);
+    }
+  };
+
+  const handleGradioUiAction = async (
+    nextWidgetValues: Record<string, unknown>,
+    handlerId: string,
+    inputIds: string[],
+  ) => {
+    setIsUiUpdating(true);
+    const args = inputIds.map((id) => nextWidgetValues[id]);
+    if (useBrowserFallbackRef.current) {
+      runInBrowserPython(code, {
+        uiSessionKey: uiSessionKeyRef.current,
+        widgetValues: nextWidgetValues,
+        resetUiSession: false,
+        gradioAction: { handlerId, args },
+      });
+      return;
+    }
+
+    const activeId = sessionIdRef.current;
+    if (!activeId) {
+      setIsUiUpdating(false);
+      return;
+    }
+    try {
+      await fetch('/api/compile/interactive/ui-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activeId,
+          action: 'gradio',
+          widgetValues: nextWidgetValues,
+          resetSession: false,
+          gradioAction: { handlerId, args },
+        }),
+      });
+    } catch {
+      setIsUiUpdating(false);
     }
   };
 
@@ -505,6 +647,8 @@ export default function PythonCompilerView({
   const handleClearOutput = async () => {
     await closeActiveStream(true);
     setOutputSegments([]);
+    setUiPreview(null);
+    setIsUiUpdating(false);
     setPendingPrompt(null);
     setInputValue('');
     setElapsedMs(0);
@@ -515,6 +659,8 @@ export default function PythonCompilerView({
     await closeActiveStream(true);
     setCode('');
     setOutputSegments([]);
+    setUiPreview(null);
+    setIsUiUpdating(false);
     setPendingPrompt(null);
     setStatus('idle');
   };
@@ -917,7 +1063,9 @@ export default function PythonCompilerView({
                         ? 'Menjalankan program (menyiapkan Python 3.12...)'
                         : 'Menjalankan program...')
                     : status === 'success'
-                      ? 'Eksekusi selesai'
+                      ? uiPreview
+                        ? 'Eksekusi Berhasil (CPython 3.12):'
+                        : 'Eksekusi selesai'
                       : status === 'error'
                         ? 'Program berhenti dengan error'
                         : 'Klik "Jalankan" untuk mengeksekusi kode'}
@@ -933,7 +1081,7 @@ export default function PythonCompilerView({
         {/* Main Body: Interactive Terminal Output OR Visualize */}
         {!showVisualize ? (
           <div className="ide-scroll flex-1 overflow-auto p-4 font-mono text-[13.5px] leading-relaxed select-text">
-            {status === 'running' && outputSegments.length === 0 && (
+            {status === 'running' && outputSegments.length === 0 && !uiPreview && (
               <div className="flex items-center gap-2 text-xs text-sky-300/90">
                 <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
                 <span>
@@ -942,20 +1090,33 @@ export default function PythonCompilerView({
               </div>
             )}
 
-            {outputSegments.map((seg) => (
-              <span
-                key={seg.id}
-                className={`whitespace-pre-wrap break-words ${
-                  seg.kind === 'stderr'
-                    ? 'text-rose-400'
-                    : seg.kind === 'info'
-                      ? 'text-slate-400'
-                      : 'text-slate-100'
-                }`}
-              >
-                {seg.text}
-              </span>
-            ))}
+            {outputSegments.length > 0 && (
+              <div className={uiPreview ? 'mb-4' : ''}>
+                {outputSegments.map((seg) => (
+                  <span
+                    key={seg.id}
+                    className={`whitespace-pre-wrap break-words ${
+                      seg.kind === 'stderr'
+                        ? 'text-rose-400'
+                        : seg.kind === 'info'
+                          ? 'text-slate-400'
+                          : 'text-slate-100'
+                    }`}
+                  >
+                    {seg.text}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {uiPreview && (
+              <UiPreviewPanel
+                payload={uiPreview}
+                isUpdating={isUiUpdating}
+                onStreamlitAction={handleStreamlitUiAction}
+                onGradioAction={handleGradioUiAction}
+              />
+            )}
 
             {/* Inline Interactive input() Prompt Box matching Reference Image 2 */}
             {status === 'waiting_input' && pendingPrompt !== null && (
