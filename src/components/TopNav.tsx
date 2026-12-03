@@ -41,19 +41,33 @@ export default function TopNav({
   return (
     <header className="sticky top-0 z-40 h-16 w-full bg-white/95 backdrop-blur border-b border-slate-200">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-6 sm:px-6">
-        {/* Zone 1: Single text element wordmark */}
+        {/* Zone 1: Brand logo + wordmark */}
         <button
           type="button"
           onClick={() => onNavigate(authSession.role === 'admin' ? 'admin' : 'learn')}
           disabled={examActive || studentLocked}
-          className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 disabled:hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 disabled:hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
         >
-          Kang Koding
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50">
+            <svg viewBox="0 0 64 64" className="h-5 w-5" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="kk-topnav-logo" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#4CA6FF" />
+                  <stop offset="100%" stopColor="#1D4ED8" />
+                </linearGradient>
+              </defs>
+              <path
+                fill="url(#kk-topnav-logo)"
+                d="M32 6C17.64 6 6 17.64 6 32c0 5.38 1.63 10.37 4.43 14.52L23.5 23.2c1.25-2.23 4.5-2.06 5.51.29l3.14 7.34 5.91-9.95c1.34-2.26 4.78-1.92 5.64.56l2.44 7.01 8.58-8.88C51.26 11.41 42.34 6 32 6Zm24.53 17.91L43.2 37.71c-1.41 1.46-3.85.85-4.43-1.1l-2.32-7.81-5.8 9.77c-1.35 2.27-4.73 2.02-5.73-.42l-2.99-7.28-9.73 17.34C16.84 54.17 24.01 58 32 58c14.36 0 26-11.64 26-26 0-2.83-.45-5.56-1.47-8.09Z"
+              />
+            </svg>
+          </span>
+          <span>Kang Koding</span>
         </button>
 
         {/* Zone 2: Clean single-line navigation links */}
         <nav
-          className={`${studentLocked ? 'hidden sm:flex' : 'flex'} items-center gap-4 sm:gap-6 overflow-x-auto`}
+          className={`${studentLocked ? 'hidden sm:flex' : 'flex'} h-full items-center gap-4 sm:gap-6 shrink-0`}
           aria-label="Navigasi Utama"
         >
           {navItems.map((item) => {
@@ -67,7 +81,7 @@ export default function TopNav({
                 type="button"
                 disabled={isDisabled}
                 onClick={() => onNavigate(item.id)}
-                className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
+                className={`relative flex h-full items-center text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
                   isActive
                     ? 'text-blue-700'
                     : isDisabled
@@ -79,7 +93,7 @@ export default function TopNav({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[17px] h-0.5 bg-blue-700"
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-700"
                   />
                 )}
               </button>
