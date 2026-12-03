@@ -240,6 +240,10 @@ export default function AdminDashboard({
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
+  const [confirmResetRoadmap, setConfirmResetRoadmap] = useState<{
+    nis: string;
+    nama: string;
+  } | null>(null);
   const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<
     | { mode: 'single'; sub: CodeSubmission }
     | { mode: 'bulk'; count: number }
@@ -1165,9 +1169,13 @@ export default function AdminDashboard({
     }
   };
 
-  const handleResetRoadmapModules = async (nis: string, nama: string) => {
-    if (!token) return;
-    if (!window.confirm(`Reset seluruh progres modul roadmap untuk ${nama} (NIS ${nis})?`)) return;
+  const handleResetRoadmapModules = (nis: string, nama: string) => {
+    setConfirmResetRoadmap({ nis, nama });
+  };
+
+  const handleConfirmResetRoadmap = async () => {
+    if (!token || !confirmResetRoadmap) return;
+    const { nis, nama } = confirmResetRoadmap;
     setRoadmapActionLoading((prev) => ({ ...prev, [nis]: true }));
     try {
       const resp = await fetch('/api/admin/learning/reset', {
@@ -1187,6 +1195,7 @@ export default function AdminDashboard({
           });
           return next;
         });
+        setConfirmResetRoadmap(null);
         setBanner({ type: 'success', text: `Progres roadmap ${nama} telah direset.` });
       } else {
         setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
@@ -4845,6 +4854,59 @@ export default function AdminDashboard({
           </div>
         )}
 
+        {/* Alert Konfirmasi Reset Progres Roadmap Siswa */}
+        {confirmResetRoadmap && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-reset-roadmap-title"
+          >
+            <div className="w-full max-w-md overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-2xl">
+              <div className="flex items-start gap-3 border-b border-rose-100 bg-rose-50/70 px-5 py-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 id="confirm-reset-roadmap-title" className="text-sm font-bold text-slate-900">
+                    Konfirmasi Reset Progres Roadmap
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Anda yakin ingin mereset seluruh progres modul roadmap untuk{' '}
+                    <span className="font-semibold text-slate-900">{confirmResetRoadmap.nama}</span>{' '}
+                    (NIS {confirmResetRoadmap.nis})? Data nilai modul juga akan dihapus. Tindakan ini
+                    tidak dapat dibatalkan.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 bg-white px-5 py-3.5">
+                <button
+                  type="button"
+                  disabled={roadmapActionLoading[confirmResetRoadmap.nis]}
+                  onClick={() => setConfirmResetRoadmap(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={roadmapActionLoading[confirmResetRoadmap.nis]}
+                  onClick={handleConfirmResetRoadmap}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:bg-rose-300"
+                >
+                  {roadmapActionLoading[confirmResetRoadmap.nis] ? (
+                    <span>Mereset...</span>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Ya, Reset</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {/* Alert Konfirmasi Hapus Hasil Pekerjaan Siswa */}
         {confirmDeleteSubmission && (
           <div
