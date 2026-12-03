@@ -573,16 +573,24 @@ export async function createApiApp(): Promise<express.Express> {
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
   app.get('/api/submissions/status', (req, res) => {
     const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
+    const currentSettings = getExamSettings();
     const defaultSubmissionTitle =
-      getExamSettings().defaultSubmissionTitle?.trim() || 'Praktik Python';
+      currentSettings.defaultSubmissionTitle?.trim() || 'Praktik Python';
+    const activeExamQuestion = currentSettings.activeExamQuestion ?? '';
     if (!nis) {
-      res.json({ submitted: false, submission: null, defaultSubmissionTitle });
+      res.json({
+        submitted: false,
+        submission: null,
+        defaultSubmissionTitle,
+        activeExamQuestion,
+      });
       return;
     }
     const existing = findSubmissionByNis(nis);
     res.json({
       submitted: Boolean(existing),
       defaultSubmissionTitle,
+      activeExamQuestion,
       submission: existing
         ? {
             id: existing.id,
@@ -945,6 +953,7 @@ export async function createApiApp(): Promise<express.Express> {
       academicYear: req.body?.academicYear,
       kkm: typeof req.body?.kkm === 'number' ? req.body.kkm : Number(req.body?.kkm),
       defaultSubmissionTitle: req.body?.defaultSubmissionTitle,
+      activeExamQuestion: req.body?.activeExamQuestion,
       autoFullscreen: req.body?.autoFullscreen,
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,

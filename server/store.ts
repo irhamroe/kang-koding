@@ -758,6 +758,10 @@ export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings
       typeof partial.defaultSubmissionTitle === 'string' && partial.defaultSubmissionTitle.trim()
         ? partial.defaultSubmissionTitle.trim().slice(0, 120)
         : store.examSettings.defaultSubmissionTitle || 'Praktik Python',
+    activeExamQuestion:
+      typeof partial.activeExamQuestion === 'string'
+        ? partial.activeExamQuestion.slice(0, 8000)
+        : store.examSettings.activeExamQuestion ?? '',
     autoFullscreen:
       typeof partial.autoFullscreen === 'boolean'
         ? partial.autoFullscreen

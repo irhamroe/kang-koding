@@ -5,6 +5,7 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
   academicYear: '2026/2027 · Semester Ganjil',
   kkm: 75,
   defaultSubmissionTitle: 'Praktik Python',
+  activeExamQuestion: '',
   autoFullscreen: true,
   strictTabSwitch: true,
   blockClipboard: true,

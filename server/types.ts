@@ -143,6 +143,7 @@ export interface ExamSettings {
   academicYear: string;
   kkm: number;
   defaultSubmissionTitle?: string;
+  activeExamQuestion?: string;
   autoFullscreen: boolean;
   strictTabSwitch: boolean;
   blockClipboard: boolean;

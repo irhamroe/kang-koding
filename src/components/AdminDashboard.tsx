@@ -145,6 +145,7 @@ export default function AdminDashboard({
     academicYear: '2026/2027 · Semester Ganjil',
     kkm: 75,
     defaultSubmissionTitle: 'Praktik Python',
+    activeExamQuestion: '',
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
@@ -1852,43 +1853,64 @@ export default function AdminDashboard({
               </div>
             </div>
 
-            {/* Active Submission Title Bar */}
+            {/* Active Submission Title & Exam Question Bar */}
             <form
               onSubmit={handleSaveSettings}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/40 px-4 py-3 shadow-sm"
+              className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm"
             >
-              <div className="min-w-[200px]">
-                <label
-                  htmlFor="admin-active-submission-title"
-                  className="block text-xs font-bold text-slate-800"
-                >
-                  Judul Tugas / Ulangan Aktif (Terisi Otomatis di Siswa)
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  Siswa yang menekan &ldquo;Kirim Jawaban&rdquo; otomatis mendapatkan judul ini.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-[200px]">
+                  <label
+                    htmlFor="admin-active-submission-title"
+                    className="block text-xs font-bold text-slate-800"
+                  >
+                    Judul Tugas / Ulangan &amp; Soal Ujian Aktif (Tampil di Compiler Siswa)
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Judul dan soal ujian di bawah otomatis tampil pada banner halaman compiler siswa.
+                  </p>
+                </div>
+                <div className="flex flex-1 flex-wrap items-center gap-2 sm:max-w-md">
+                  <input
+                    id="admin-active-submission-title"
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
+                    onChange={(e) =>
+                      setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
+                    }
+                    placeholder="Contoh: Ulangan Harian Python"
+                    className="h-9 min-w-[200px] flex-1 rounded-lg border border-blue-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingSettings ? 'Menyimpan...' : 'Simpan Judul & Soal'}
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-1 flex-wrap items-center gap-2 sm:max-w-md">
-                <input
-                  id="admin-active-submission-title"
-                  type="text"
-                  required
-                  maxLength={120}
-                  value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
-                  onChange={(e) =>
-                    setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
-                  }
-                  placeholder="Contoh: Ulangan Harian Python"
-                  className="h-9 min-w-[200px] flex-1 rounded-lg border border-blue-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
+              <div>
+                <label
+                  htmlFor="admin-active-exam-question"
+                  className="mb-1 block text-[11px] font-semibold text-slate-700"
                 >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingSettings ? 'Menyimpan...' : 'Simpan Judul'}
-                </button>
+                  Isi Soal Ujian untuk Siswa
+                </label>
+                <textarea
+                  id="admin-active-exam-question"
+                  rows={3}
+                  maxLength={8000}
+                  value={settings.activeExamQuestion ?? ''}
+                  onChange={(e) =>
+                    setSettings({ ...settings, activeExamQuestion: e.target.value })
+                  }
+                  placeholder="Tuliskan soal ujian atau instruksi tugas Python yang akan tampil pada banner soal siswa..."
+                  className="w-full rounded-lg border border-blue-200 bg-white p-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                />
               </div>
             </form>
 
@@ -3621,6 +3643,21 @@ export default function AdminDashboard({
                     }
                     placeholder="Contoh: Ulangan Harian Python"
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Soal Ujian untuk Siswa (Tampil di Banner Compiler Siswa)
+                  </label>
+                  <textarea
+                    rows={4}
+                    maxLength={8000}
+                    value={settings.activeExamQuestion ?? ''}
+                    onChange={(e) =>
+                      setSettings({ ...settings, activeExamQuestion: e.target.value })
+                    }
+                    placeholder="Tuliskan soal ujian atau instruksi pengerjaan yang akan tampil di banner compiler siswa..."
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 p-3 text-sm leading-relaxed text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
               </div>

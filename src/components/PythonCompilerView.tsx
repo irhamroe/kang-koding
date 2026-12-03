@@ -45,6 +45,7 @@ interface PythonCompilerViewProps {
   authSession?: AuthSession;
   violations?: number;
   defaultSubmissionTitle?: string;
+  activeExamQuestion?: string;
 }
 
 const DEFAULT_PYTHON_CODE = '';
@@ -53,14 +54,21 @@ export default function PythonCompilerView({
   authSession,
   violations = 0,
   defaultSubmissionTitle,
+  activeExamQuestion,
 }: PythonCompilerViewProps) {
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
   const [mobilePane, setMobilePane] = useState<'editor' | 'output'>('editor');
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
-  // Kirim Jawaban modal state
+  // Kirim Jawaban modal & admin exam info state
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
+  const [adminExamTitle, setAdminExamTitle] = useState<string>(
+    defaultSubmissionTitle?.trim() || 'Praktik Python',
+  );
+  const [examQuestionText, setExamQuestionText] = useState<string>(
+    activeExamQuestion ?? '',
+  );
   const [submitTitle, setSubmitTitle] = useState<string>(
     defaultSubmissionTitle?.trim() || 'Praktik Python',
   );
@@ -675,10 +683,19 @@ export default function PythonCompilerView({
 
   useEffect(() => {
     const resolved = defaultSubmissionTitle?.trim();
-    if (resolved && !hasEditedSubmitTitleRef.current) {
-      setSubmitTitle(resolved);
+    if (resolved) {
+      setAdminExamTitle(resolved);
+      if (!hasEditedSubmitTitleRef.current) {
+        setSubmitTitle(resolved);
+      }
     }
   }, [defaultSubmissionTitle]);
+
+  useEffect(() => {
+    if (typeof activeExamQuestion === 'string') {
+      setExamQuestionText(activeExamQuestion);
+    }
+  }, [activeExamQuestion]);
 
   useEffect(() => {
     const studentNis = authSession?.nis?.trim();
@@ -695,11 +712,18 @@ export default function PythonCompilerView({
         (data: {
           submitted?: boolean;
           defaultSubmissionTitle?: string;
+          activeExamQuestion?: string;
           submission?: { judul: string; submittedAt: string } | null;
         }) => {
           if (cancelled) return;
-          if (data.defaultSubmissionTitle && !hasEditedSubmitTitleRef.current) {
-            setSubmitTitle(data.defaultSubmissionTitle);
+          if (data.defaultSubmissionTitle) {
+            setAdminExamTitle(data.defaultSubmissionTitle);
+            if (!hasEditedSubmitTitleRef.current) {
+              setSubmitTitle(data.defaultSubmissionTitle);
+            }
+          }
+          if (typeof data.activeExamQuestion === 'string') {
+            setExamQuestionText(data.activeExamQuestion);
           }
           if (data.submitted) {
             setHasSubmittedAnswer(true);
@@ -736,10 +760,17 @@ export default function PythonCompilerView({
           (data: {
             submitted?: boolean;
             defaultSubmissionTitle?: string;
+            activeExamQuestion?: string;
             submission?: { judul: string; submittedAt: string } | null;
           }) => {
-            if (data.defaultSubmissionTitle && !hasEditedSubmitTitleRef.current) {
-              setSubmitTitle(data.defaultSubmissionTitle);
+            if (data.defaultSubmissionTitle) {
+              setAdminExamTitle(data.defaultSubmissionTitle);
+              if (!hasEditedSubmitTitleRef.current) {
+                setSubmitTitle(data.defaultSubmissionTitle);
+              }
+            }
+            if (typeof data.activeExamQuestion === 'string') {
+              setExamQuestionText(data.activeExamQuestion);
             }
             if (data.submitted) {
               setHasSubmittedAnswer(true);
@@ -865,13 +896,79 @@ export default function PythonCompilerView({
 
   return (
     <div
-      style={
-        viewportHeight !== null
-          ? { height: `${Math.max(240, viewportHeight - 64)}px` }
-          : undefined
+      className={
+        isStudentUser
+          ? 'min-h-[calc(100dvh-64px)] w-full space-y-3 bg-[#F1F5F9] p-3 text-slate-900 sm:p-4 lg:p-5'
+          : 'w-full'
       }
-      className="flex h-[calc(100dvh-64px)] w-full flex-col gap-3 bg-[#0B1120] p-2.5 text-slate-100 lg:flex-row lg:gap-4 lg:p-4"
     >
+      {isStudentUser && (
+        <div className="space-y-3">
+          {/* Banner 1: Status Mode Ujian Aktif (Tanpa Tombol) */}
+          <div className="rounded-2xl border border-emerald-300 bg-[#ECFDF5] px-5 py-4 shadow-xs">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center rounded-full bg-emerald-600 px-3 py-0.5 text-[11px] font-bold tracking-wider text-white uppercase">
+                    MODE UJIAN AKTIF
+                  </span>
+                  <span className="text-xs font-bold text-slate-800">
+                    Peserta: {authSession?.nama ?? 'Siswa'} ({authSession?.kelas || authSession?.nis || '-'})
+                  </span>
+                </div>
+                <h2 className="mt-2 text-lg font-bold tracking-tight text-slate-900">
+                  {adminExamTitle}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-emerald-950/80">
+                  Anda sedang dalam sesi ujian pemrograman Python. Kerjakan soal di editor di bawah, uji dengan tombol Jalankan, lalu tekan tombol Kirim Jawaban ke Guru.
+                </p>
+              </div>
+              <div className="shrink-0">
+                <p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
+                  JUDUL UJIAN (TERKUNCI OLEH GURU)
+                </p>
+                <div className="mt-1 rounded-xl border border-emerald-300 bg-emerald-100/70 px-4 py-2 text-xs font-bold text-slate-900">
+                  {adminExamTitle}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Banner 2: Soal Ujian dari Admin (Tanpa Tombol) */}
+          <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-[#0F4C81] px-3 py-0.5 text-[11px] font-bold tracking-wider text-white uppercase">
+                SOAL UJIAN PYTHON
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-0.5 text-[11px] font-semibold text-emerald-800">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                Python 3.12 (CPython)
+              </span>
+            </div>
+            <h2 className="mt-2.5 text-lg font-bold tracking-tight text-slate-900">
+              Soal Ujian — {adminExamTitle}
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
+              {examQuestionText.trim()
+                ? examQuestionText
+                : 'Belum ada soal ujian yang diinput oleh admin/guru. Silakan ikuti instruksi ujian dari pengajar dan tuliskan kode Python Anda di editor di bawah.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div
+        style={
+          viewportHeight !== null
+            ? { height: `${Math.max(240, viewportHeight - 64)}px` }
+            : undefined
+        }
+        className={`flex w-full flex-col gap-3 bg-[#0B1120] p-2.5 text-slate-100 lg:flex-row lg:gap-4 lg:p-4 ${
+          isStudentUser
+            ? 'h-[calc(100dvh-110px)] min-h-[500px] rounded-2xl border border-slate-800 shadow-xl'
+            : 'h-[calc(100dvh-64px)]'
+        }`}
+      >
       {/* Mobile Pane Switcher (Editor / Output) */}
       <div
         role="tablist"
@@ -1386,6 +1483,7 @@ export default function PythonCompilerView({
           </p>
         </footer>
       </section>
+      </div>
 
       {/* ==================== MODAL KIRIM JAWABAN KE GURU ==================== */}
       {!isAdminUser && showSubmitModal && (
