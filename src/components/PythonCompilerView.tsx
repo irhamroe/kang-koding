@@ -46,6 +46,7 @@ interface OutputSegment {
 interface PythonCompilerViewProps {
   authSession?: AuthSession;
   violations?: number;
+  defaultSubmissionTitle?: string;
 }
 
 const DEFAULT_PYTHON_CODE = '';
@@ -53,6 +54,7 @@ const DEFAULT_PYTHON_CODE = '';
 export default function PythonCompilerView({
   authSession,
   violations = 0,
+  defaultSubmissionTitle,
 }: PythonCompilerViewProps) {
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
@@ -62,7 +64,10 @@ export default function PythonCompilerView({
 
   // Kirim Jawaban modal state
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
-  const [submitTitle, setSubmitTitle] = useState<string>('Praktik Python');
+  const [submitTitle, setSubmitTitle] = useState<string>(
+    defaultSubmissionTitle?.trim() || 'Praktik Python',
+  );
+  const hasEditedSubmitTitleRef = useRef<boolean>(false);
   const [isSendingAnswer, setIsSendingAnswer] = useState<boolean>(false);
   const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState<boolean>(false);
   const [submittedInfo, setSubmittedInfo] = useState<{
@@ -682,6 +687,13 @@ export default function PythonCompilerView({
   };
 
   useEffect(() => {
+    const resolved = defaultSubmissionTitle?.trim();
+    if (resolved && !hasEditedSubmitTitleRef.current) {
+      setSubmitTitle(resolved);
+    }
+  }, [defaultSubmissionTitle]);
+
+  useEffect(() => {
     const studentNis = authSession?.nis?.trim();
     if (authSession?.role !== 'student' || !studentNis) {
       setHasSubmittedAnswer(false);
@@ -692,16 +704,25 @@ export default function PythonCompilerView({
     let cancelled = false;
     fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`)
       .then((r) => r.json())
-      .then((data: { submitted?: boolean; submission?: { judul: string; submittedAt: string } | null }) => {
-        if (cancelled) return;
-        if (data.submitted) {
-          setHasSubmittedAnswer(true);
-          setSubmittedInfo(data.submission ?? null);
-        } else {
-          setHasSubmittedAnswer(false);
-          setSubmittedInfo(null);
-        }
-      })
+      .then(
+        (data: {
+          submitted?: boolean;
+          defaultSubmissionTitle?: string;
+          submission?: { judul: string; submittedAt: string } | null;
+        }) => {
+          if (cancelled) return;
+          if (data.defaultSubmissionTitle && !hasEditedSubmitTitleRef.current) {
+            setSubmitTitle(data.defaultSubmissionTitle);
+          }
+          if (data.submitted) {
+            setHasSubmittedAnswer(true);
+            setSubmittedInfo(data.submission ?? null);
+          } else {
+            setHasSubmittedAnswer(false);
+            setSubmittedInfo(null);
+          }
+        },
+      )
       .catch(() => {
         // Ignore transient status lookup error
       });
@@ -721,6 +742,27 @@ export default function PythonCompilerView({
       });
     } else {
       setSubmitFeedback(null);
+      const studentNis = authSession?.nis?.trim() ?? '';
+      fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`)
+        .then((r) => r.json())
+        .then(
+          (data: {
+            submitted?: boolean;
+            defaultSubmissionTitle?: string;
+            submission?: { judul: string; submittedAt: string } | null;
+          }) => {
+            if (data.defaultSubmissionTitle && !hasEditedSubmitTitleRef.current) {
+              setSubmitTitle(data.defaultSubmissionTitle);
+            }
+            if (data.submitted) {
+              setHasSubmittedAnswer(true);
+              setSubmittedInfo(data.submission ?? null);
+            }
+          },
+        )
+        .catch(() => {
+          // Ignore transient status refresh error
+        });
     }
     setShowSubmitModal(true);
   };
@@ -1442,10 +1484,16 @@ export default function PythonCompilerView({
                   autoComplete="off"
                   maxLength={120}
                   value={submitTitle}
-                  onChange={(e) => setSubmitTitle(e.target.value)}
+                  onChange={(e) => {
+                    hasEditedSubmitTitleRef.current = true;
+                    setSubmitTitle(e.target.value);
+                  }}
                   placeholder="Contoh: Ulangan Harian Python"
                   className="mt-1.5 h-10 w-full rounded-xl border border-slate-700 bg-[#070B15] px-3 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 disabled:opacity-60"
                 />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Terisi otomatis sesuai judul tugas/ulangan dari admin.
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-800 bg-[#070B15] p-3 text-xs">

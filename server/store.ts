@@ -754,6 +754,10 @@ export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings
       typeof partial.kkm === 'number' && !Number.isNaN(partial.kkm)
         ? Math.max(0, Math.min(100, Math.round(partial.kkm)))
         : store.examSettings.kkm,
+    defaultSubmissionTitle:
+      typeof partial.defaultSubmissionTitle === 'string' && partial.defaultSubmissionTitle.trim()
+        ? partial.defaultSubmissionTitle.trim().slice(0, 120)
+        : store.examSettings.defaultSubmissionTitle || 'Praktik Python',
     autoFullscreen:
       typeof partial.autoFullscreen === 'boolean'
         ? partial.autoFullscreen

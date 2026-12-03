@@ -144,6 +144,7 @@ export default function AdminDashboard({
     schoolName: 'SMA Negeri 1 Nusantara',
     academicYear: '2026/2027 · Semester Ganjil',
     kkm: 75,
+    defaultSubmissionTitle: 'Praktik Python',
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
@@ -1851,6 +1852,46 @@ export default function AdminDashboard({
               </div>
             </div>
 
+            {/* Active Submission Title Bar */}
+            <form
+              onSubmit={handleSaveSettings}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/40 px-4 py-3 shadow-sm"
+            >
+              <div className="min-w-[200px]">
+                <label
+                  htmlFor="admin-active-submission-title"
+                  className="block text-xs font-bold text-slate-800"
+                >
+                  Judul Tugas / Ulangan Aktif (Terisi Otomatis di Siswa)
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Siswa yang menekan &ldquo;Kirim Jawaban&rdquo; otomatis mendapatkan judul ini.
+                </p>
+              </div>
+              <div className="flex flex-1 flex-wrap items-center gap-2 sm:max-w-md">
+                <input
+                  id="admin-active-submission-title"
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
+                  onChange={(e) =>
+                    setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
+                  }
+                  placeholder="Contoh: Ulangan Harian Python"
+                  className="h-9 min-w-[200px] flex-1 rounded-lg border border-blue-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingSettings ? 'Menyimpan...' : 'Simpan Judul'}
+                </button>
+              </div>
+            </form>
+
             {/* Filter & Search Bar */}
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
               <div className="relative min-w-[240px] flex-1">
@@ -3529,7 +3570,7 @@ export default function AdminDashboard({
               onSubmit={handleSaveSettings}
               className="space-y-6 rounded-xl border border-slate-200 bg-white p-6"
             >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">Nama Sekolah</label>
                   <input
@@ -3564,6 +3605,22 @@ export default function AdminDashboard({
                       setSettings({ ...settings, kkm: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
                     }
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Judul Tugas / Ulangan (Otomatis untuk Siswa)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
+                    onChange={(e) =>
+                      setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
+                    }
+                    placeholder="Contoh: Ulangan Harian Python"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
                   />
                 </div>
               </div>

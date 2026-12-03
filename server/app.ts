@@ -573,13 +573,16 @@ export async function createApiApp(): Promise<express.Express> {
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---
   app.get('/api/submissions/status', (req, res) => {
     const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
+    const defaultSubmissionTitle =
+      getExamSettings().defaultSubmissionTitle?.trim() || 'Praktik Python';
     if (!nis) {
-      res.json({ submitted: false, submission: null });
+      res.json({ submitted: false, submission: null, defaultSubmissionTitle });
       return;
     }
     const existing = findSubmissionByNis(nis);
     res.json({
       submitted: Boolean(existing),
+      defaultSubmissionTitle,
       submission: existing
         ? {
             id: existing.id,
@@ -591,10 +594,13 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   app.post('/api/submissions', (req, res) => {
+    const defaultTitle = getExamSettings().defaultSubmissionTitle?.trim() || 'Praktik Python';
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
     const kelas = typeof req.body?.kelas === 'string' ? req.body.kelas.trim() : '-';
-    const judul = typeof req.body?.judul === 'string' ? req.body.judul.trim() : 'Praktik Python';
+    const judul = typeof req.body?.judul === 'string' && req.body.judul.trim()
+      ? req.body.judul.trim()
+      : defaultTitle;
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
     const stdin = typeof req.body?.stdin === 'string' ? req.body.stdin : '';
     const output = typeof req.body?.output === 'string' ? req.body.output : '';
@@ -938,6 +944,7 @@ export async function createApiApp(): Promise<express.Express> {
       schoolName: req.body?.schoolName,
       academicYear: req.body?.academicYear,
       kkm: typeof req.body?.kkm === 'number' ? req.body.kkm : Number(req.body?.kkm),
+      defaultSubmissionTitle: req.body?.defaultSubmissionTitle,
       autoFullscreen: req.body?.autoFullscreen,
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,

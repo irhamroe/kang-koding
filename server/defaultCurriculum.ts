@@ -4,6 +4,7 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
   schoolName: 'SMA Negeri 1 Nusantara',
   academicYear: '2026/2027 · Semester Ganjil',
   kkm: 75,
+  defaultSubmissionTitle: 'Praktik Python',
   autoFullscreen: true,
   strictTabSwitch: true,
   blockClipboard: true,

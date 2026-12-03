@@ -142,6 +142,7 @@ export interface ExamSettings {
   schoolName: string;
   academicYear: string;
   kkm: number;
+  defaultSubmissionTitle?: string;
   autoFullscreen: boolean;
   strictTabSwitch: boolean;
   blockClipboard: boolean;

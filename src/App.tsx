@@ -91,6 +91,7 @@ export default function App() {
     schoolName: 'SMA Negeri 1 Nusantara',
     academicYear: '2026/2027 · Semester Ganjil',
     kkm: 75,
+    defaultSubmissionTitle: 'Praktik Python',
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
@@ -567,6 +568,7 @@ export default function App() {
           }
           authSession={authSession}
           violations={studentViolations}
+          defaultSubmissionTitle={examSettings.defaultSubmissionTitle}
         />
       )}
 
