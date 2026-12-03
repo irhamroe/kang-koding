@@ -15,6 +15,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -23,6 +24,8 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Square,
+  Terminal,
   Trash2,
   Unlock,
   Upload,
@@ -39,7 +42,14 @@ import type {
   LearningModule,
   StudentRecord,
   TestCase,
+  UiPreviewPayload,
 } from '../types';
+import {
+  startBrowserPythonInteractive,
+  type BrowserPythonController,
+  type BrowserUiOptions,
+} from '../utils/browserPython';
+import UiPreviewPanel from './UiPreviewPanel';
 
 interface AdminDashboardProps {
   token: string | null;
@@ -187,6 +197,26 @@ export default function AdminDashboard({
   const [subNoteInput, setSubNoteInput] = useState('');
   const [savingSubmissionGrade, setSavingSubmissionGrade] = useState(false);
   const [copiedSubCode, setCopiedSubCode] = useState(false);
+  const [testRunStatus, setTestRunStatus] = useState<
+    'idle' | 'running' | 'waiting_input' | 'success' | 'error'
+  >('idle');
+  const [testRunSegments, setTestRunSegments] = useState<
+    Array<{ id: number; kind: 'stdout' | 'stderr' | 'info'; text: string }>
+  >([]);
+  const [testRunElapsedMs, setTestRunElapsedMs] = useState(0);
+  const [testRunPrompt, setTestRunPrompt] = useState<string | null>(null);
+  const [testRunInputVal, setTestRunInputVal] = useState('');
+  const [testRunUiPreview, setTestRunUiPreview] = useState<UiPreviewPayload | null>(null);
+  const [testRunUiUpdating, setTestRunUiUpdating] = useState(false);
+  const [testRunStatusDetail, setTestRunStatusDetail] = useState('');
+
+  const testSessionIdRef = useRef<string | null>(null);
+  const testEventSourceRef = useRef<EventSource | null>(null);
+  const testBrowserRunnerRef = useRef<BrowserPythonController | null>(null);
+  const testUseFallbackRef = useRef(false);
+  const testUiSessionKeyRef = useRef(`admin-ui-${Date.now()}`);
+  const testSegmentSeqRef = useRef(1);
+  const testRunStartRef = useRef(0);
 
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
@@ -282,7 +312,375 @@ export default function AdminDashboard({
     }
   };
 
+  const appendTestSegment = useCallback(
+    (kind: 'stdout' | 'stderr' | 'info', text: string) => {
+      if (!text) return;
+      const nextId = testSegmentSeqRef.current++;
+      setTestRunSegments((prev) => [...prev, { id: nextId, kind, text }]);
+    },
+    [],
+  );
+
+  const closeTestRunStream = useCallback(async (stopBackend = false) => {
+    if (testEventSourceRef.current) {
+      testEventSourceRef.current.close();
+      testEventSourceRef.current = null;
+    }
+    if (testBrowserRunnerRef.current) {
+      testBrowserRunnerRef.current.stop();
+      testBrowserRunnerRef.current = null;
+    }
+    const activeId = testSessionIdRef.current;
+    testSessionIdRef.current = null;
+    if (stopBackend && activeId) {
+      try {
+        await fetch('/api/compile/interactive/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: activeId }),
+        });
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      void closeTestRunStream(true);
+    };
+  }, [closeTestRunStream]);
+
+  const resetTestRunState = useCallback(async () => {
+    await closeTestRunStream(true);
+    setTestRunStatus('idle');
+    setTestRunSegments([]);
+    setTestRunElapsedMs(0);
+    setTestRunPrompt(null);
+    setTestRunInputVal('');
+    setTestRunUiPreview(null);
+    setTestRunUiUpdating(false);
+    setTestRunStatusDetail('');
+  }, [closeTestRunStream]);
+
+  const runTestInBrowserPython = useCallback(
+    (source: string, uiOptions?: BrowserUiOptions) => {
+      testBrowserRunnerRef.current = startBrowserPythonInteractive(
+        source,
+        {
+          onStatus: (msg) => setTestRunStatusDetail(msg),
+          onStdout: (text) => appendTestSegment('stdout', text),
+          onStderr: (text) => appendTestSegment('stderr', text),
+          onUiRender: (payload) => {
+            setTestRunUiPreview(payload);
+            setTestRunUiUpdating(false);
+          },
+          onInputRequest: (prompt) => {
+            setTestRunPrompt(prompt);
+            setTestRunInputVal('');
+            setTestRunStatus('waiting_input');
+          },
+          onDone: (res) => {
+            testBrowserRunnerRef.current = null;
+            setTestRunStatusDetail('');
+            setTestRunUiUpdating(false);
+            setTestRunPrompt(null);
+            setTestRunElapsedMs(res.executionTimeMs);
+            if (res.stopped) {
+              appendTestSegment('info', '\n[Program dihentikan oleh guru]\n');
+              setTestRunStatus('error');
+            } else {
+              setTestRunStatus(res.success ? 'success' : 'error');
+            }
+          },
+        },
+        uiOptions,
+      );
+    },
+    [appendTestSegment],
+  );
+
+  const handleRunSubmittedCode = async () => {
+    if (!inspectingSubmission) return;
+    await closeTestRunStream(true);
+    setTestRunSegments([]);
+    setTestRunUiPreview(null);
+    setTestRunUiUpdating(false);
+    testUiSessionKeyRef.current = `admin-ui-${Date.now()}`;
+    setTestRunPrompt(null);
+    setTestRunInputVal('');
+    setTestRunStatusDetail('');
+
+    const source = inspectingSubmission.code || '';
+    if (!source.trim()) {
+      appendTestSegment('stderr', 'Kode program kosong dan tidak dapat dijalankan.\n');
+      setTestRunStatus('error');
+      return;
+    }
+
+    testRunStartRef.current = Date.now();
+    setTestRunElapsedMs(0);
+    setTestRunStatus('running');
+
+    if (testUseFallbackRef.current) {
+      runTestInBrowserPython(source, {
+        uiSessionKey: testUiSessionKeyRef.current,
+        resetUiSession: true,
+      });
+      return;
+    }
+
+    try {
+      const resp = await fetch('/api/compile/interactive/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: source,
+          enabledLibraries: [],
+          customLibraries: [],
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        fallbackBrowserPython?: boolean;
+        sessionId?: string;
+        error?: string;
+      };
+
+      if (resp.ok && data.fallbackBrowserPython) {
+        testUseFallbackRef.current = true;
+        runTestInBrowserPython(source, {
+          uiSessionKey: testUiSessionKeyRef.current,
+          resetUiSession: true,
+        });
+        return;
+      }
+
+      if (!resp.ok || !data.sessionId) {
+        if (resp.status >= 500) {
+          testUseFallbackRef.current = true;
+          runTestInBrowserPython(source, {
+            uiSessionKey: testUiSessionKeyRef.current,
+            resetUiSession: true,
+          });
+          return;
+        }
+        appendTestSegment('stderr', data.error || 'Gagal menjalankan kode siswa.\n');
+        setTestRunStatus('error');
+        return;
+      }
+
+      const sessionId = String(data.sessionId);
+      testSessionIdRef.current = sessionId;
+
+      const es = new EventSource(`/api/compile/interactive/stream/${encodeURIComponent(sessionId)}`);
+      testEventSourceRef.current = es;
+
+      es.addEventListener('stdout', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
+          if (payload.text) appendTestSegment('stdout', payload.text);
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+
+      es.addEventListener('stderr', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
+          if (payload.text) appendTestSegment('stderr', payload.text);
+        } catch {
+          // Ignore malformed chunk
+        }
+      });
+
+      es.addEventListener('ui', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as UiPreviewPayload;
+          if (payload && Array.isArray(payload.components)) {
+            setTestRunUiPreview(payload);
+            setTestRunUiUpdating(false);
+          }
+        } catch {
+          // Ignore malformed UI payload
+        }
+      });
+
+      es.addEventListener('ui_ready', () => {
+        setTestRunUiUpdating(false);
+        setTestRunElapsedMs(Math.max(1, Date.now() - testRunStartRef.current));
+        setTestRunStatus('success');
+      });
+
+      es.addEventListener('input_request', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as { prompt?: string };
+          setTestRunPrompt(payload.prompt ?? '');
+          setTestRunInputVal('');
+          setTestRunStatus('waiting_input');
+        } catch {
+          // Ignore malformed event
+        }
+      });
+
+      es.addEventListener('done', (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as {
+            success?: boolean;
+            executionTimeMs?: number;
+            timedOut?: boolean;
+          };
+          setTestRunElapsedMs(payload.executionTimeMs ?? 0);
+          setTestRunPrompt(null);
+          setTestRunUiUpdating(false);
+          if (payload.timedOut) {
+            appendTestSegment('stderr', '\nProgram dihentikan karena melebihi batas waktu eksekusi.\n');
+          }
+          setTestRunStatus(payload.success ? 'success' : 'error');
+        } catch {
+          setTestRunStatus('error');
+        } finally {
+          void closeTestRunStream(false);
+        }
+      });
+
+      es.onerror = () => {
+        setTestRunPrompt(null);
+        setTestRunUiUpdating(false);
+        setTestRunStatus((prev) => (prev === 'running' || prev === 'waiting_input' ? 'error' : prev));
+        void closeTestRunStream(false);
+      };
+    } catch {
+      testUseFallbackRef.current = true;
+      runTestInBrowserPython(source, {
+        uiSessionKey: testUiSessionKeyRef.current,
+        resetUiSession: true,
+      });
+    }
+  };
+
+  const handleStopSubmittedCodeRun = async () => {
+    await closeTestRunStream(true);
+    setTestRunPrompt(null);
+    setTestRunUiUpdating(false);
+    appendTestSegment('info', '\n[Program dihentikan oleh guru]\n');
+    setTestRunStatus('error');
+  };
+
+  const handleSubmitTestInput = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (testRunPrompt === null) return;
+    const valueToSend = testRunInputVal;
+    appendTestSegment('stdout', `${testRunPrompt}${valueToSend}\n`);
+    setTestRunPrompt(null);
+    setTestRunInputVal('');
+    setTestRunStatus('running');
+
+    if (testBrowserRunnerRef.current) {
+      testBrowserRunnerRef.current.submitInput(valueToSend);
+      return;
+    }
+
+    const activeId = testSessionIdRef.current;
+    if (!activeId) return;
+    try {
+      const resp = await fetch('/api/compile/interactive/input', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: activeId, input: valueToSend }),
+      });
+      if (!resp.ok) {
+        appendTestSegment('stderr', '\nGagal mengirim input ke sesi program.\n');
+        setTestRunStatus('error');
+      }
+    } catch {
+      appendTestSegment('stderr', '\nKoneksi ke terminal program terputus.\n');
+      setTestRunStatus('error');
+    }
+  };
+
+  const handleTestUiStreamlitAction = async (
+    nextWidgetValues: Record<string, unknown>,
+    clickedButtonId: string | null,
+  ) => {
+    if (!inspectingSubmission) return;
+    setTestRunUiUpdating(true);
+    if (testUseFallbackRef.current) {
+      runTestInBrowserPython(inspectingSubmission.code || '', {
+        uiSessionKey: testUiSessionKeyRef.current,
+        widgetValues: nextWidgetValues,
+        clickedButton: clickedButtonId,
+        resetUiSession: false,
+      });
+      return;
+    }
+    const activeId = testSessionIdRef.current;
+    if (!activeId) {
+      setTestRunUiUpdating(false);
+      return;
+    }
+    try {
+      await fetch('/api/compile/interactive/ui-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activeId,
+          action: 'rerun',
+          widgetValues: nextWidgetValues,
+          clickedButton: clickedButtonId,
+          resetSession: false,
+        }),
+      });
+    } catch {
+      setTestRunUiUpdating(false);
+    }
+  };
+
+  const handleTestUiGradioAction = async (
+    nextWidgetValues: Record<string, unknown>,
+    handlerId: string,
+    inputIds: string[],
+  ) => {
+    if (!inspectingSubmission) return;
+    setTestRunUiUpdating(true);
+    const args = inputIds.map((id) => nextWidgetValues[id]);
+    if (testUseFallbackRef.current) {
+      runTestInBrowserPython(inspectingSubmission.code || '', {
+        uiSessionKey: testUiSessionKeyRef.current,
+        widgetValues: nextWidgetValues,
+        resetUiSession: false,
+        gradioAction: { handlerId, args },
+      });
+      return;
+    }
+    const activeId = testSessionIdRef.current;
+    if (!activeId) {
+      setTestRunUiUpdating(false);
+      return;
+    }
+    try {
+      await fetch('/api/compile/interactive/ui-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: activeId,
+          action: 'gradio',
+          widgetValues: nextWidgetValues,
+          resetSession: false,
+          gradioAction: { handlerId, args },
+        }),
+      });
+    } catch {
+      setTestRunUiUpdating(false);
+    }
+  };
+
+  const handleCloseInspectSubmission = () => {
+    void resetTestRunState();
+    setInspectingSubmission(null);
+  };
+
   const handleOpenInspectSubmission = (sub: CodeSubmission) => {
+    void resetTestRunState();
     setInspectingSubmission(sub);
     setSubScoreInput(sub.nilaiGuru !== null ? String(sub.nilaiGuru) : '');
     setSubNoteInput(sub.catatanGuru ?? '');
@@ -325,7 +723,7 @@ export default function AdminDashboard({
       if (Array.isArray(data.students)) {
         setStudents(data.students);
       }
-      setInspectingSubmission(null);
+      handleCloseInspectSubmission();
       setBanner({
         type: 'success',
         text: `Nilai untuk ${inspectingSubmission.nama} berhasil disimpan.`,
@@ -3290,7 +3688,7 @@ export default function AdminDashboard({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setInspectingSubmission(null)}
+                  onClick={handleCloseInspectSubmission}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   aria-label="Tutup jendela periksa"
                 >
@@ -3344,6 +3742,25 @@ export default function AdminDashboard({
                         <Download className="h-3 w-3" />
                         Unduh .py
                       </button>
+                      {testRunStatus === 'running' || testRunStatus === 'waiting_input' ? (
+                        <button
+                          type="button"
+                          onClick={handleStopSubmittedCodeRun}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                        >
+                          <Square className="h-3 w-3 fill-current" />
+                          Hentikan
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleRunSubmittedCode}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#0284C7] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0369A1]"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          Jalankan Kode
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="max-h-64 overflow-auto py-3 font-mono text-xs leading-6 text-slate-100">
@@ -3357,6 +3774,127 @@ export default function AdminDashboard({
                     ))}
                   </div>
                 </div>
+
+                {/* Live Teacher Execution Result */}
+                {(testRunStatus !== 'idle' ||
+                  testRunSegments.length > 0 ||
+                  testRunUiPreview !== null) && (
+                  <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0B1120] shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#11192C] px-4 py-2">
+                      <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
+                        <Terminal className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                        <span>Hasil Eksekusi Uji Kode</span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            testRunStatus === 'success'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : testRunStatus === 'error'
+                                ? 'bg-rose-500/15 text-rose-300'
+                                : testRunStatus === 'waiting_input'
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'bg-sky-500/15 text-sky-300'
+                          }`}
+                        >
+                          {testRunStatus === 'success'
+                            ? 'Eksekusi Berhasil'
+                            : testRunStatus === 'error'
+                              ? 'Terdapat Error'
+                              : testRunStatus === 'waiting_input'
+                                ? 'Menunggu Input'
+                                : testRunStatusDetail || 'Sedang Berjalan...'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {testRunElapsedMs > 0 && (
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {testRunElapsedMs} ms
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={resetTestRunState}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                          title="Tutup hasil uji kode"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-72 overflow-auto p-4 font-mono text-xs leading-relaxed">
+                      {testRunUiPreview && (
+                        <div className="mb-3">
+                          <UiPreviewPanel
+                            payload={testRunUiPreview}
+                            isUpdating={testRunUiUpdating}
+                            onStreamlitAction={handleTestUiStreamlitAction}
+                            onGradioAction={handleTestUiGradioAction}
+                          />
+                        </div>
+                      )}
+
+                      {testRunSegments.length > 0 && (
+                        <div className="whitespace-pre-wrap">
+                          {testRunSegments.map((seg) => (
+                            <span
+                              key={seg.id}
+                              className={
+                                seg.kind === 'stderr'
+                                  ? 'text-rose-400'
+                                  : seg.kind === 'info'
+                                    ? 'text-slate-400'
+                                    : 'text-slate-100'
+                              }
+                            >
+                              {seg.text}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {testRunStatus === 'running' &&
+                        testRunSegments.length === 0 &&
+                        !testRunUiPreview && (
+                          <span className="text-slate-400">
+                            {testRunStatusDetail || 'Menjalankan program Python...'}
+                          </span>
+                        )}
+
+                      {testRunStatus === 'success' &&
+                        testRunSegments.length === 0 &&
+                        !testRunUiPreview && (
+                          <span className="text-slate-400 italic">
+                            (Program selesai dijalankan tanpa output teks)
+                          </span>
+                        )}
+
+                      {testRunPrompt !== null && (
+                        <form
+                          onSubmit={handleSubmitTestInput}
+                          className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2.5"
+                        >
+                          {testRunPrompt && (
+                            <span className="text-amber-300">{testRunPrompt}</span>
+                          )}
+                          <input
+                            type="text"
+                            autoFocus
+                            value={testRunInputVal}
+                            onChange={(e) => setTestRunInputVal(e.target.value)}
+                            placeholder="Ketik input lalu tekan Enter..."
+                            className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded bg-sky-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
+                          >
+                            Kirim
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* 2. Output & Error Siswa */}
                 <div
@@ -3473,7 +4011,7 @@ export default function AdminDashboard({
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setInspectingSubmission(null)}
+                      onClick={handleCloseInspectSubmission}
                       className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     >
                       Tutup
