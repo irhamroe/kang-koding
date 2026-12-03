@@ -123,6 +123,7 @@ def install_ui_bridges(
     session_state = _PERSISTENT_SESSIONS[session_key]
     widget_values = dict(widget_values or {})
     nodes = []
+    scope_stack = [nodes]
     framework_used = {"name": None}
     counters = {}
 
@@ -143,13 +144,23 @@ def install_ui_bridges(
 
     # ---------------- STREAMLIT SHIM ----------------
     class _StreamlitScope:
-        def __init__(self, target_list):
+        def __init__(self, target_list, is_root=False):
             self._target = target_list
+            self._is_root = is_root
+
+        def _resolve_target(self):
+            if self._is_root and scope_stack:
+                return scope_stack[-1]
+            return self._target
 
         def __enter__(self):
+            if not self._is_root:
+                scope_stack.append(self._target)
             return self
 
         def __exit__(self, exc_type, exc, tb):
+            if not self._is_root and len(scope_stack) > 1 and scope_stack[-1] is self._target:
+                scope_stack.pop()
             return False
 
         @property
@@ -161,73 +172,73 @@ def install_ui_bridges(
 
         def title(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("title"), "kind": "title", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("title"), "kind": "title", "text": str(body)})
 
         def header(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("header"), "kind": "header", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("header"), "kind": "header", "text": str(body)})
 
         def subheader(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("subheader"), "kind": "subheader", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("subheader"), "kind": "subheader", "text": str(body)})
 
         def caption(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("caption"), "kind": "caption", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("caption"), "kind": "caption", "text": str(body)})
 
         def text(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("text"), "kind": "text", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("text"), "kind": "text", "text": str(body)})
 
         def markdown(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("markdown"), "kind": "markdown", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("markdown"), "kind": "markdown", "text": str(body)})
 
         def code(self, body, language="python", **kwargs):
             framework_used["name"] = "streamlit"
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": _next_node_id("code"), "kind": "code", "code": str(body), "language": str(language or "text")},
             )
 
         def json(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("json"), "kind": "json", "value": _to_json_safe(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("json"), "kind": "json", "value": _to_json_safe(body)})
 
         def divider(self):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("divider"), "kind": "divider"})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("divider"), "kind": "divider"})
 
         def write(self, *args, **kwargs):
             framework_used["name"] = "streamlit"
             if len(args) == 1:
                 tbl = _df_to_table(args[0])
                 if tbl is not None and not isinstance(args[0], dict):
-                    _emit_to(self._target, {"id": _next_node_id("table"), "kind": "table", **tbl})
+                    _emit_to(self._resolve_target(), {"id": _next_node_id("table"), "kind": "table", **tbl})
                     return
                 if isinstance(args[0], dict):
-                    _emit_to(self._target, {"id": _next_node_id("json"), "kind": "json", "value": _to_json_safe(args[0])})
+                    _emit_to(self._resolve_target(), {"id": _next_node_id("json"), "kind": "json", "value": _to_json_safe(args[0])})
                     return
             parts = []
             for a in args:
                 tbl = _df_to_table(a)
                 if tbl is not None and not isinstance(a, dict):
                     if parts:
-                        _emit_to(self._target, {"id": _next_node_id("text"), "kind": "text", "text": " ".join(parts)})
+                        _emit_to(self._resolve_target(), {"id": _next_node_id("text"), "kind": "text", "text": " ".join(parts)})
                         parts = []
-                    _emit_to(self._target, {"id": _next_node_id("table"), "kind": "table", **tbl})
+                    _emit_to(self._resolve_target(), {"id": _next_node_id("table"), "kind": "table", **tbl})
                 else:
                     parts.append(str(a))
             if parts:
-                _emit_to(self._target, {"id": _next_node_id("markdown"), "kind": "markdown", "text": " ".join(parts)})
+                _emit_to(self._resolve_target(), {"id": _next_node_id("markdown"), "kind": "markdown", "text": " ".join(parts)})
 
         def dataframe(self, data=None, *args, **kwargs):
             framework_used["name"] = "streamlit"
             tbl = _df_to_table(data)
             if tbl is not None:
-                _emit_to(self._target, {"id": _next_node_id("table"), "kind": "table", **tbl})
+                _emit_to(self._resolve_target(), {"id": _next_node_id("table"), "kind": "table", **tbl})
             else:
-                _emit_to(self._target, {"id": _next_node_id("text"), "kind": "text", "text": str(data)})
+                _emit_to(self._resolve_target(), {"id": _next_node_id("text"), "kind": "text", "text": str(data)})
 
         def table(self, data=None, *args, **kwargs):
             self.dataframe(data, *args, **kwargs)
@@ -237,23 +248,23 @@ def install_ui_bridges(
             node = {"id": _next_node_id("metric"), "kind": "metric", "label": str(label), "value": str(value)}
             if delta is not None:
                 node["delta"] = str(delta)
-            _emit_to(self._target, node)
+            _emit_to(self._resolve_target(), node)
 
         def success(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("alert"), "kind": "alert", "variant": "success", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("alert"), "kind": "alert", "variant": "success", "text": str(body)})
 
         def info(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("alert"), "kind": "alert", "variant": "info", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("alert"), "kind": "alert", "variant": "info", "text": str(body)})
 
         def warning(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("alert"), "kind": "alert", "variant": "warning", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("alert"), "kind": "alert", "variant": "warning", "text": str(body)})
 
         def error(self, body, *args, **kwargs):
             framework_used["name"] = "streamlit"
-            _emit_to(self._target, {"id": _next_node_id("alert"), "kind": "alert", "variant": "error", "text": str(body)})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("alert"), "kind": "alert", "variant": "error", "text": str(body)})
 
         def text_input(self, label, value="", key=None, placeholder=None, *args, **kwargs):
             framework_used["name"] = "streamlit"
@@ -262,7 +273,7 @@ def install_ui_bridges(
             if key is not None:
                 session_state[key] = val
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": wid, "kind": "text_input", "label": str(label), "value": val, "placeholder": str(placeholder or "")},
             )
             return val
@@ -274,7 +285,7 @@ def install_ui_bridges(
             if key is not None:
                 session_state[key] = val
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": wid, "kind": "text_area", "label": str(label), "value": val, "placeholder": str(placeholder or "")},
             )
             return val
@@ -304,7 +315,7 @@ def install_ui_bridges(
                 node["max"] = max_value
             if step is not None:
                 node["step"] = step
-            _emit_to(self._target, node)
+            _emit_to(self._resolve_target(), node)
             return val
 
         def slider(self, label, min_value=0, max_value=100, value=None, step=None, key=None, *args, **kwargs):
@@ -324,42 +335,40 @@ def install_ui_bridges(
             node = {"id": wid, "kind": "slider", "label": str(label), "value": val, "min": min_value, "max": max_value}
             if step is not None:
                 node["step"] = step
-            _emit_to(self._target, node)
+            _emit_to(self._resolve_target(), node)
             return val
 
-        def selectbox(self, label, options=(), index=0, key=None, *args, **kwargs):
+        def selectbox(self, label, options=(), index=0, format_func=None, key=None, *args, **kwargs):
             framework_used["name"] = "streamlit"
             opts = list(options)
-            str_opts = [str(o) for o in opts]
+            str_opts = [str(format_func(o)) for o in opts] if callable(format_func) else [str(o) for o in opts]
             wid = _next_id("selectbox", str(label), key)
             default_val = str_opts[index] if 0 <= index < len(str_opts) else (str_opts[0] if str_opts else "")
             chosen_str = str(widget_values[wid]) if wid in widget_values and str(widget_values[wid]) in str_opts else default_val
+            chosen_opt = opts[str_opts.index(chosen_str)] if chosen_str in str_opts else None
             if key is not None:
-                session_state[key] = chosen_str
+                session_state[key] = chosen_opt
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": wid, "kind": "selectbox", "label": str(label), "options": str_opts, "value": chosen_str},
             )
-            if chosen_str in str_opts:
-                return opts[str_opts.index(chosen_str)]
-            return None
+            return chosen_opt
 
-        def radio(self, label, options=(), index=0, key=None, *args, **kwargs):
+        def radio(self, label, options=(), index=0, format_func=None, key=None, *args, **kwargs):
             framework_used["name"] = "streamlit"
             opts = list(options)
-            str_opts = [str(o) for o in opts]
+            str_opts = [str(format_func(o)) for o in opts] if callable(format_func) else [str(o) for o in opts]
             wid = _next_id("radio", str(label), key)
             default_val = str_opts[index] if 0 <= index < len(str_opts) else (str_opts[0] if str_opts else "")
             chosen_str = str(widget_values[wid]) if wid in widget_values and str(widget_values[wid]) in str_opts else default_val
+            chosen_opt = opts[str_opts.index(chosen_str)] if chosen_str in str_opts else None
             if key is not None:
-                session_state[key] = chosen_str
+                session_state[key] = chosen_opt
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": wid, "kind": "radio", "label": str(label), "options": str_opts, "value": chosen_str},
             )
-            if chosen_str in str_opts:
-                return opts[str_opts.index(chosen_str)]
-            return None
+            return chosen_opt
 
         def checkbox(self, label, value=False, key=None, *args, **kwargs):
             framework_used["name"] = "streamlit"
@@ -367,14 +376,14 @@ def install_ui_bridges(
             val = bool(widget_values[wid]) if wid in widget_values else bool(value)
             if key is not None:
                 session_state[key] = val
-            _emit_to(self._target, {"id": wid, "kind": "checkbox", "label": str(label), "value": val})
+            _emit_to(self._resolve_target(), {"id": wid, "kind": "checkbox", "label": str(label), "value": val})
             return val
 
         def button(self, label, key=None, type="primary", *args, **kwargs):
             framework_used["name"] = "streamlit"
             wid = _next_id("button", str(label), key)
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": wid, "kind": "button", "label": str(label), "primary": True},
             )
             return wid == clicked_button
@@ -387,21 +396,21 @@ def install_ui_bridges(
             count = spec if isinstance(spec, int) else len(spec)
             count = max(1, count)
             cols = [[] for _ in range(count)]
-            _emit_to(self._target, {"id": _next_node_id("columns"), "kind": "columns", "columns": cols})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("columns"), "kind": "columns", "columns": cols})
             return [_StreamlitScope(c) for c in cols]
 
         def tabs(self, tab_names, *args, **kwargs):
             framework_used["name"] = "streamlit"
             labels = [str(n) for n in tab_names]
             children = [[] for _ in labels]
-            _emit_to(self._target, {"id": _next_node_id("tabs"), "kind": "tabs", "labels": labels, "children": children})
+            _emit_to(self._resolve_target(), {"id": _next_node_id("tabs"), "kind": "tabs", "labels": labels, "children": children})
             return [_StreamlitScope(c) for c in children]
 
         def expander(self, label, *args, **kwargs):
             framework_used["name"] = "streamlit"
             children = []
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": _next_node_id("expander"), "kind": "container", "variant": "expander", "title": str(label), "children": children},
             )
             return _StreamlitScope(children)
@@ -410,7 +419,7 @@ def install_ui_bridges(
             framework_used["name"] = "streamlit"
             children = []
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": _next_node_id("form"), "kind": "container", "variant": "box", "children": children},
             )
             return _StreamlitScope(children)
@@ -419,7 +428,7 @@ def install_ui_bridges(
             framework_used["name"] = "streamlit"
             children = []
             _emit_to(
-                self._target,
+                self._resolve_target(),
                 {"id": _next_node_id("container"), "kind": "container", "variant": "box", "children": children},
             )
             return _StreamlitScope(children)
@@ -434,7 +443,7 @@ def install_ui_bridges(
             framework_used["name"] = "streamlit"
             src = _fig_to_data_url(fig)
             if src:
-                _emit_to(self._target, {"id": _next_node_id("image"), "kind": "image", "src": src})
+                _emit_to(self._resolve_target(), {"id": _next_node_id("image"), "kind": "image", "src": src})
             else:
                 self.info("Matplotlib figure tidak tersedia.")
 
@@ -463,7 +472,7 @@ def install_ui_bridges(
                 return lambda f: f
             return func
 
-    root_st = _StreamlitScope(nodes)
+    root_st = _StreamlitScope(nodes, is_root=True)
     sidebar_nodes = []
 
     class _LazySidebar(_StreamlitScope):
@@ -489,7 +498,7 @@ def install_ui_bridges(
             return super().__enter__()
 
         def __getattribute__(self, name):
-            if name not in ("_attached", "_ensure_attached", "_target", "__enter__", "__exit__", "__class__"):
+            if not name.startswith("_"):
                 object.__getattribute__(self, "_ensure_attached")()
             return super().__getattribute__(name)
 

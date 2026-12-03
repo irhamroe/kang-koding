@@ -408,7 +408,7 @@ export async function analyzeBrowserPython(code: string): Promise<AnalysisResult
 
 function getPyodideWorker(): Worker {
   if (!sharedPyodideWorker) {
-    sharedPyodideWorker = new Worker('/pyodide-worker.js?v=4');
+    sharedPyodideWorker = new Worker('/pyodide-worker.js?v=5');
   }
   return sharedPyodideWorker;
 }

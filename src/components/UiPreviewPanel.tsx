@@ -291,6 +291,9 @@ export default function UiPreviewPanel({
             </div>
           );
         }
+        if (!node.title && node.children.length === 0) {
+          return null;
+        }
         return (
           <div
             key={node.id}

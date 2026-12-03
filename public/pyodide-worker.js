@@ -49,7 +49,7 @@ async function ensurePyodide() {
         importScripts(`${PYODIDE_CDN}pyodide.js`);
         const pyodide = await loadPyodide({ indexURL: PYODIDE_CDN });
         if (!bridgeInstalled) {
-          const bridgeResp = await fetch('/kk_ui_bridge.py?v=1');
+          const bridgeResp = await fetch('/kk_ui_bridge.py?v=2');
           if (!bridgeResp.ok) {
             throw new Error('Gagal memuat modul UI bridge Python.');
           }
