@@ -49,6 +49,8 @@ export default function PythonCompilerView({
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
   const [copied, setCopied] = useState<boolean>(false);
+  const [mobilePane, setMobilePane] = useState<'editor' | 'output'>('editor');
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
   // Kirim Jawaban modal state
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
@@ -93,6 +95,26 @@ export default function PythonCompilerView({
     setOutputSegments((prev) => [...prev, { id: nextId, kind, text }]);
   }, []);
 
+  // Track mobile visualViewport height so virtual keyboard never covers editor/output
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const syncViewport = () => {
+      if (window.innerWidth < 1024) {
+        setViewportHeight(Math.round(vv.height));
+      } else {
+        setViewportHeight(null);
+      }
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
   // Auto-scroll terminal output & focus prompt input when Python waits for input()
   useEffect(() => {
     terminalEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -100,8 +122,10 @@ export default function PythonCompilerView({
 
   useEffect(() => {
     if (status === 'waiting_input') {
+      setMobilePane('output');
       requestAnimationFrame(() => {
         promptInputRef.current?.focus();
+        promptInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     }
   }, [status, pendingPrompt]);
@@ -218,7 +242,15 @@ export default function PythonCompilerView({
     [appendSegment],
   );
 
+  const dismissMobileKeyboard = () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
   const handleRunInteractive = async () => {
+    dismissMobileKeyboard();
+    setMobilePane('output');
     await closeActiveStream(true);
     setShowVisualize(false);
     setDebugStepIdx(-1);
@@ -401,6 +433,8 @@ export default function PythonCompilerView({
   };
 
   const handleVisualize = async () => {
+    dismissMobileKeyboard();
+    setMobilePane('output');
     await closeActiveStream(true);
     setShowVisualize(true);
     setIsDebugging(true);
@@ -578,9 +612,68 @@ export default function PythonCompilerView({
   const isStudentUser = authSession?.role === 'student';
 
   return (
-    <div className="flex h-[calc(100vh-64px)] w-full flex-col gap-4 bg-[#0B1120] p-3 text-slate-100 lg:flex-row lg:p-4">
+    <div
+      style={
+        viewportHeight !== null
+          ? { height: `${Math.max(240, viewportHeight - 64)}px` }
+          : undefined
+      }
+      className="flex h-[calc(100dvh-64px)] w-full flex-col gap-3 bg-[#0B1120] p-2.5 text-slate-100 lg:flex-row lg:gap-4 lg:p-4"
+    >
+      {/* Mobile Pane Switcher (Editor / Output) */}
+      <div
+        role="tablist"
+        aria-label="Tampilan Editor atau Output"
+        className="grid shrink-0 grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-[#0F172A] p-1 lg:hidden"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'editor'}
+          onClick={() => setMobilePane('editor')}
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            mobilePane === 'editor'
+              ? 'bg-[#0EA5E9] text-white shadow-sm'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Kode (main.py)</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'output'}
+          onClick={() => {
+            dismissMobileKeyboard();
+            setMobilePane('output');
+          }}
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            mobilePane === 'output'
+              ? 'bg-[#0EA5E9] text-white shadow-sm'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Output</span>
+          {status === 'waiting_input' && (
+            <span className="h-2 w-2 rounded-full bg-amber-300" />
+          )}
+          {status === 'error' && (
+            <span className="h-2 w-2 rounded-full bg-rose-400" />
+          )}
+          {status === 'success' && (
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          )}
+        </button>
+      </div>
+
       {/* ==================== LEFT CARD: CODE EDITOR ==================== */}
-      <section className="flex min-h-[340px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
+      <section
+        className={`${
+          mobilePane === 'editor' ? 'flex' : 'hidden lg:flex'
+        } min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl`}
+      >
         {/* Card Top Window Bar */}
         <div className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
           <div className="flex shrink-0 items-center gap-3">
@@ -738,7 +831,11 @@ export default function PythonCompilerView({
       </section>
 
       {/* ==================== RIGHT CARD: TERMINAL OUTPUT / VISUALIZE ==================== */}
-      <section className="flex min-h-[300px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl">
+      <section
+        className={`${
+          mobilePane === 'output' ? 'flex' : 'hidden lg:flex'
+        } min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] shadow-2xl`}
+      >
         {/* Card Top Window Bar */}
         <div className="relative z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0F172A] px-4">
           <div className="flex items-center gap-2">

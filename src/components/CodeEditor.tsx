@@ -219,12 +219,14 @@ export default function CodeEditor({
   const handleScroll = () => {
     const ta = textareaRef.current;
     if (!ta) return;
+    const top = Math.max(0, ta.scrollTop);
+    const left = Math.max(0, ta.scrollLeft);
     if (overlayRef.current) {
-      overlayRef.current.scrollTop = ta.scrollTop;
-      overlayRef.current.scrollLeft = ta.scrollLeft;
+      overlayRef.current.scrollTop = top;
+      overlayRef.current.scrollLeft = left;
     }
     if (gutterRef.current) {
-      gutterRef.current.scrollTop = ta.scrollTop;
+      gutterRef.current.scrollTop = top;
     }
   };
 
@@ -279,7 +281,7 @@ export default function CodeEditor({
 
   return (
     <div
-      className={`relative flex h-full min-h-[420px] w-full overflow-hidden ${
+      className={`relative flex h-full min-h-0 w-full overflow-hidden ${
         isDark ? 'bg-[#070B15] text-slate-100' : 'bg-white text-slate-900'
       }`}
     >
@@ -407,7 +409,8 @@ export default function CodeEditor({
               onClipboardViolation?.('Percobaan membuka klik kanan saat ujian');
             }
           }}
-          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto bg-transparent px-4 py-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
+          style={{ WebkitOverflowScrolling: 'touch' }}
+          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto overscroll-contain touch-pan-y touch-pan-x bg-transparent px-4 py-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
             isDark ? 'caret-sky-300' : 'caret-blue-700'
           }`}
         />

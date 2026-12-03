@@ -10,6 +10,7 @@ import {
 
 interface StudentLockOverlayProps {
   isFullscreen: boolean;
+  fullscreenSupported?: boolean;
   lockReason: string | null;
   violations: number;
   studentNis?: string;
@@ -23,6 +24,7 @@ interface StudentLockOverlayProps {
 
 export default function StudentLockOverlay({
   isFullscreen,
+  fullscreenSupported = true,
   lockReason,
   violations,
   studentNis,
@@ -36,7 +38,7 @@ export default function StudentLockOverlay({
   const [studentPassword, setStudentPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
 
-  const needsFullscreenLock = !isFullscreen || lockReason !== null;
+  const needsFullscreenLock = (fullscreenSupported && !isFullscreen) || lockReason !== null;
 
   const handleStudentUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,7 +113,11 @@ export default function StudentLockOverlay({
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0272B2] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0284C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
                 <Maximize2 className="h-4 w-4" aria-hidden="true" />
-                <span>Aktifkan Layar Penuh &amp; Lanjutkan</span>
+                <span>
+                  {fullscreenSupported
+                    ? 'Aktifkan Layar Penuh & Lanjutkan'
+                    : 'Lanjutkan ke Python Compiler'}
+                </span>
               </button>
 
               <button

@@ -19,6 +19,24 @@ import type {
 
 const ADMIN_SESSION_STORAGE_KEY = 'kangkoding_admin_session';
 
+function checkFullscreenSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as Document & { webkitFullscreenEnabled?: boolean };
+  const el = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  return Boolean(
+    (document.fullscreenEnabled || doc.webkitFullscreenEnabled) &&
+      (el.requestFullscreen || el.webkitRequestFullscreen),
+  );
+}
+
+function getFullscreenElement(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return document.fullscreenElement || doc.webkitFullscreenElement || null;
+}
+
 function readStoredAdminSession(): AuthSession | null {
   try {
     const raw = window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
@@ -52,6 +70,7 @@ export default function App() {
     readStoredAdminSession() ? 'admin' : 'learn',
   );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [fullscreenSupported] = useState<boolean>(() => checkFullscreenSupported());
   const [examActive, setExamActive] = useState<boolean>(false);
 
   // Student fullscreen + anti-tab-switch lock state
@@ -112,29 +131,41 @@ export default function App() {
 
   const requestFullscreen = useCallback(async (): Promise<boolean> => {
     primeViolationAudio();
+    if (!fullscreenSupported) {
+      return false;
+    }
     try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen();
-        wasFullscreenRef.current = true;
-        setIsFullscreen(true);
-        return true;
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!getFullscreenElement()) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+        wasFullscreenRef.current = Boolean(getFullscreenElement());
+        setIsFullscreen(wasFullscreenRef.current);
+        return wasFullscreenRef.current;
       }
-      const active = Boolean(document.fullscreenElement);
-      if (active) {
-        wasFullscreenRef.current = true;
-      }
-      return active;
+      wasFullscreenRef.current = true;
+      return true;
     } catch {
       // Browser may block automatic fullscreen before first user gesture
       return false;
     }
-  }, []);
+  }, [fullscreenSupported]);
 
   const exitFullscreen = useCallback(async () => {
     wasFullscreenRef.current = false;
     try {
-      if (document.fullscreenElement && document.exitFullscreen) {
-        await document.exitFullscreen();
+      const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> | void };
+      if (getFullscreenElement()) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
         setIsFullscreen(false);
       }
     } catch {
@@ -145,15 +176,17 @@ export default function App() {
   // Track real browser fullscreen state
   useEffect(() => {
     const syncFullscreen = () => {
-      const active = Boolean(document.fullscreenElement);
+      const active = Boolean(getFullscreenElement());
       if (active) {
         wasFullscreenRef.current = true;
       }
       setIsFullscreen(active);
     };
     document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
     return () => {
       document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
     };
   }, []);
 
@@ -166,7 +199,7 @@ export default function App() {
     }
     armTimerRef.current = window.setTimeout(() => {
       studentArmedRef.current = true;
-    }, 900);
+    }, 1600);
   }, []);
 
   const logStudentViolation = useCallback(
@@ -198,8 +231,9 @@ export default function App() {
 
   // Enforce fullscreen, prevent tab switching / window blur / accidental exit for students
   useEffect(() => {
-    studentLockedOverlayRef.current = !isFullscreen || studentLockReason !== null;
-  }, [isFullscreen, studentLockReason]);
+    studentLockedOverlayRef.current =
+      (fullscreenSupported && !isFullscreen) || studentLockReason !== null;
+  }, [fullscreenSupported, isFullscreen, studentLockReason]);
 
   useEffect(() => {
     if (!authSession || authSession.role !== 'student') {
@@ -208,7 +242,7 @@ export default function App() {
     }
 
     armStudentProtection();
-    if (document.fullscreenElement) {
+    if (getFullscreenElement()) {
       wasFullscreenRef.current = true;
     }
 
@@ -241,7 +275,8 @@ export default function App() {
     };
 
     const handleFullscreenChange = () => {
-      if (document.fullscreenElement) {
+      if (!fullscreenSupported) return;
+      if (getFullscreenElement()) {
         wasFullscreenRef.current = true;
         return;
       }
@@ -331,6 +366,7 @@ export default function App() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('contextmenu', handleContextMenu, true);
@@ -345,6 +381,7 @@ export default function App() {
       studentArmedRef.current = false;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('contextmenu', handleContextMenu, true);
@@ -352,7 +389,7 @@ export default function App() {
       document.removeEventListener('drop', handleDrop, true);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [authSession, armStudentProtection, logStudentViolation]);
+  }, [authSession, armStudentProtection, fullscreenSupported, logStudentViolation]);
 
   const handleLoginSuccess = (session: AuthSession) => {
     setAuthSession(session);
@@ -406,8 +443,13 @@ export default function App() {
   };
 
   const handleReturnToFullscreen = async (): Promise<boolean> => {
+    if (!fullscreenSupported) {
+      setStudentLockReason(null);
+      armStudentProtection();
+      return true;
+    }
     const ok = await requestFullscreen();
-    if (ok || Boolean(document.fullscreenElement)) {
+    if (ok || Boolean(getFullscreenElement())) {
       setStudentLockReason(null);
       armStudentProtection();
       return true;
@@ -476,6 +518,7 @@ export default function App() {
           activeView={activeView}
           authSession={authSession}
           isFullscreen={isFullscreen}
+          fullscreenSupported={fullscreenSupported}
           examActive={examActive}
           studentLocked={studentLocked}
           violations={studentViolations}
@@ -489,6 +532,7 @@ export default function App() {
       {studentLocked && (
         <StudentLockOverlay
           isFullscreen={isFullscreen}
+          fullscreenSupported={fullscreenSupported}
           lockReason={studentLockReason}
           violations={studentViolations}
           studentNis={authSession.nis}
