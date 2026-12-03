@@ -18,6 +18,7 @@ import type {
 } from './types';
 
 const ADMIN_SESSION_STORAGE_KEY = 'kangkoding_admin_session';
+const STUDENT_SESSION_STORAGE_KEY = 'kangkoding_student_session';
 
 function checkFullscreenSupported(): boolean {
   if (typeof document === 'undefined') return false;
@@ -37,13 +38,21 @@ function getFullscreenElement(): Element | null {
   return document.fullscreenElement || doc.webkitFullscreenElement || null;
 }
 
-function readStoredAdminSession(): AuthSession | null {
+function readStoredAuthSession(): AuthSession | null {
   try {
-    const raw = window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthSession;
-    if (parsed && parsed.role === 'admin' && typeof parsed.token === 'string' && parsed.token) {
-      return parsed;
+    const adminRaw = window.sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+    if (adminRaw) {
+      const parsed = JSON.parse(adminRaw) as AuthSession;
+      if (parsed && parsed.role === 'admin' && typeof parsed.token === 'string' && parsed.token) {
+        return parsed;
+      }
+    }
+    const studentRaw = window.localStorage.getItem(STUDENT_SESSION_STORAGE_KEY);
+    if (studentRaw) {
+      const parsed = JSON.parse(studentRaw) as AuthSession;
+      if (parsed && parsed.role === 'student' && typeof parsed.nama === 'string' && parsed.nama) {
+        return parsed;
+      }
     }
   } catch {
     // Ignore storage errors
@@ -51,12 +60,17 @@ function readStoredAdminSession(): AuthSession | null {
   return null;
 }
 
-function writeStoredAdminSession(session: AuthSession | null): void {
+function writeStoredAuthSession(session: AuthSession | null): void {
   try {
     if (session && session.role === 'admin' && session.token) {
       window.sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.localStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
+    } else if (session && session.role === 'student' && session.nama) {
+      window.localStorage.setItem(STUDENT_SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
     } else {
       window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      window.localStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
     }
   } catch {
     // Ignore storage errors
@@ -64,10 +78,10 @@ function writeStoredAdminSession(session: AuthSession | null): void {
 }
 
 export default function App() {
-  // Student sessions stay in React memory only; admin session persists across tab refreshes via sessionStorage
-  const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAdminSession());
+  // Persist both admin (sessionStorage) and student (localStorage) sessions across page refreshes
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAuthSession());
   const [activeView, setActiveView] = useState<AppView>(() =>
-    readStoredAdminSession() ? 'admin' : 'learn',
+    readStoredAuthSession()?.role === 'admin' ? 'admin' : 'learn',
   );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [fullscreenSupported] = useState<boolean>(() => checkFullscreenSupported());
@@ -104,9 +118,10 @@ export default function App() {
   const [learnModuleId, setLearnModuleId] = useState<string | undefined>(undefined);
 
   // Admin auth token restored across refreshes from sessionStorage when valid
-  const [adminToken, setAdminToken] = useState<string | null>(
-    () => readStoredAdminSession()?.token ?? null,
-  );
+  const [adminToken, setAdminToken] = useState<string | null>(() => {
+    const stored = readStoredAuthSession();
+    return stored?.role === 'admin' ? stored.token : null;
+  });
 
   const refreshPublicConfig = useCallback(async () => {
     try {
@@ -433,11 +448,11 @@ export default function App() {
     setStudentResetKey((prev) => prev + 1);
     setShowTeacherUnlockModal(false);
     if (session.role === 'admin') {
-      writeStoredAdminSession(session);
+      writeStoredAuthSession(session);
       setAdminToken(session.token);
       setActiveView('admin');
     } else {
-      writeStoredAdminSession(null);
+      writeStoredAuthSession(session);
       setAdminToken(null);
       setLearnModuleId(undefined);
       setActiveView('learn');
@@ -446,7 +461,7 @@ export default function App() {
 
   const handleLogout = () => {
     if (examActive || studentLocked) return;
-    writeStoredAdminSession(null);
+    writeStoredAuthSession(null);
     setAuthSession(null);
     setAdminToken(null);
     setStudentResetKey((prev) => prev + 1);
@@ -459,7 +474,7 @@ export default function App() {
     setStudentLockReason(null);
     setStudentViolations(0);
     setStudentResetKey((prev) => prev + 1);
-    writeStoredAdminSession(null);
+    writeStoredAuthSession(null);
     setAuthSession(null);
     setAdminToken(null);
     setActiveView('learn');
@@ -495,11 +510,11 @@ export default function App() {
   const handleAdminTokenChange = (nextToken: string | null) => {
     setAdminToken(nextToken);
     if (!nextToken && authSession?.role === 'admin') {
-      writeStoredAdminSession(null);
+      writeStoredAuthSession(null);
       setAuthSession(null);
       setActiveView('learn');
     } else if (nextToken && authSession?.role === 'admin') {
-      writeStoredAdminSession({ ...authSession, token: nextToken });
+      writeStoredAuthSession({ ...authSession, token: nextToken });
     }
   };
 
