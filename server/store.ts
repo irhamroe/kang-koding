@@ -245,6 +245,13 @@ function persistStore(data: StoreData): void {
   }
 }
 
+let activeInitPromise: Promise<{
+  mode: 'realtime-database' | 'firestore' | 'local-json';
+  projectId?: string;
+  databaseUrl?: string;
+  error?: string;
+}> | null = null;
+
 export async function initStore(forceRefresh = false): Promise<{
   mode: 'realtime-database' | 'firestore' | 'local-json';
   projectId?: string;
@@ -254,12 +261,21 @@ export async function initStore(forceRefresh = false): Promise<{
   if (!forceRefresh && cache && getFirebaseStatus().mode !== 'local-json') {
     return getFirebaseStatus();
   }
-  const localSeed = ensureStoreLoaded();
-  const firebaseData = await initializeFirebaseStore(localSeed);
-  if (firebaseData) {
-    cache = firebaseData;
+  if (activeInitPromise) {
+    return activeInitPromise;
   }
-  return getFirebaseStatus();
+  activeInitPromise = (async () => {
+    await flushFirebaseSyncs();
+    const localSeed = ensureStoreLoaded();
+    const firebaseData = await initializeFirebaseStore(localSeed);
+    if (firebaseData) {
+      cache = firebaseData;
+    }
+    return getFirebaseStatus();
+  })().finally(() => {
+    activeInitPromise = null;
+  });
+  return activeInitPromise;
 }
 
 export async function flushStoreSyncs(): Promise<void> {
@@ -831,12 +847,15 @@ export function listSubmissions(): CodeSubmission[] {
   );
 }
 
-export function findSubmissionByNis(nis: string): CodeSubmission | null {
-  const normalized = nis.trim().toLowerCase();
-  if (!normalized) return null;
-  const found = ensureStoreLoaded().submissions.find(
-    (s) => s.nis.trim().toLowerCase() === normalized,
-  );
+export function findSubmissionByNis(nis: string, judul?: string): CodeSubmission | null {
+  const normalizedNis = nis.trim().toLowerCase();
+  if (!normalizedNis) return null;
+  const normalizedTitle = (judul ?? '').trim().toLowerCase();
+  const found = ensureStoreLoaded().submissions.find((s) => {
+    if (s.nis.trim().toLowerCase() !== normalizedNis) return false;
+    if (!normalizedTitle) return true;
+    return s.judul.trim().toLowerCase() === normalizedTitle;
+  });
   return found ?? null;
 }
 

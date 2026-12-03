@@ -580,6 +580,10 @@ export async function createApiApp(): Promise<express.Express> {
     const defaultSubmissionTitle =
       currentSettings.defaultSubmissionTitle?.trim() || 'Praktik Python';
     const activeExamQuestion = currentSettings.activeExamQuestion ?? '';
+    const requestedTitle =
+      typeof req.query?.judul === 'string' && req.query.judul.trim()
+        ? req.query.judul.trim()
+        : defaultSubmissionTitle;
     if (!nis) {
       res.json({
         submitted: false,
@@ -589,7 +593,7 @@ export async function createApiApp(): Promise<express.Express> {
       });
       return;
     }
-    const existing = findSubmissionByNis(nis);
+    const existing = findSubmissionByNis(nis, requestedTitle);
     res.json({
       submitted: Boolean(existing),
       defaultSubmissionTitle,
@@ -636,7 +640,7 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
 
-    const existing = findSubmissionByNis(nis);
+    const existing = findSubmissionByNis(nis, judul);
     if (existing) {
       res.status(409).json({
         error: 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',

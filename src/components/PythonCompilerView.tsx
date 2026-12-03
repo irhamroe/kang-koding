@@ -72,6 +72,8 @@ export default function PythonCompilerView({
   const [submitTitle, setSubmitTitle] = useState<string>(
     defaultSubmissionTitle?.trim() || 'Praktik Python',
   );
+  const submitTitleRef = useRef<string>(submitTitle);
+  submitTitleRef.current = submitTitle;
   const hasEditedSubmitTitleRef = useRef<boolean>(false);
   const [isSendingAnswer, setIsSendingAnswer] = useState<boolean>(false);
   const [hasSubmittedAnswer, setHasSubmittedAnswer] = useState<boolean>(false);
@@ -708,9 +710,14 @@ export default function PythonCompilerView({
     }
 
     try {
-      const resp = await fetch(`/api/submissions/status?nis=${encodeURIComponent(studentNis)}`, {
-        cache: 'no-store',
-      });
+      const titleQuery =
+        hasEditedSubmitTitleRef.current && submitTitleRef.current.trim()
+          ? `&judul=${encodeURIComponent(submitTitleRef.current.trim())}`
+          : '';
+      const resp = await fetch(
+        `/api/submissions/status?nis=${encodeURIComponent(studentNis)}${titleQuery}&_t=${Date.now()}`,
+        { cache: 'no-store' },
+      );
       if (!resp.ok) return hasSubmittedRef.current;
       const data = (await resp.json()) as {
         submitted?: boolean;
@@ -775,18 +782,14 @@ export default function PythonCompilerView({
 
   const handleOpenSubmitModal = async () => {
     setSubmitFeedback(null);
-    setShowSubmitModal(true);
     const currentlySubmitted = await refreshSubmissionStatus();
     if (currentlySubmitted) {
-      setSubmitFeedback((prev) =>
-        prev?.type === 'success'
-          ? prev
-          : {
-              type: 'success',
-              text: 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
-            },
-      );
+      setSubmitFeedback({
+        type: 'success',
+        text: 'Anda sudah mengirimkan jawaban. Setiap siswa hanya dapat mengirim 1 kali.',
+      });
     }
+    setShowSubmitModal(true);
   };
 
   const handleConfirmSubmitAnswer = async (e: React.FormEvent) => {
