@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   FastForward,
   FileCode2,
@@ -58,7 +56,6 @@ export default function PythonCompilerView({
 }: PythonCompilerViewProps) {
   const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
-  const [copied, setCopied] = useState<boolean>(false);
   const [mobilePane, setMobilePane] = useState<'editor' | 'output'>('editor');
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
 
@@ -631,16 +628,6 @@ export default function PythonCompilerView({
     }
   };
 
-  const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Ignore clipboard write restrictions
-    }
-  };
-
   const handleDownloadPy = () => {
     const blob = new Blob([code], { type: 'text/x-python;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -964,25 +951,6 @@ export default function PythonCompilerView({
               className="hidden h-7 items-center rounded-md px-2 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white sm:inline-flex"
             >
               Teks: {fontSize.toUpperCase()}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              title="Salin kode"
-              className="hidden h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white sm:inline-flex"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                  <span className="text-emerald-300">Tersalin</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Salin</span>
-                </>
-              )}
             </button>
 
             <button
