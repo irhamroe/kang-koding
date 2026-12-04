@@ -1186,6 +1186,78 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
     return modules.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [token]);
 
+  // --- Module Reordering UI ---
+  if (reorderMode && reorderableModules.length > 0) {
+    const targetModule = reorderableModules[reorderIndex];
+    const prevModule = reorderIndex > 0 ? reorderableModules[reorderIndex - 1] : null;
+    const nextModule = reorderIndex < reorderableModules.length - 1 ? reorderableModules[reorderIndex + 1] : null;
+    
+    return (
+      <section className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 mb-6">
+        <h2 className="text-xl font-bold text-emerald-800 mb-4">Urutkan Modul Belajar</h2>
+        <p className="text-slate-600 mb-4">Tegangdrag modul untuk mengubah urutan yang ditampilkan kepada siswa</p>
+        
+        <div className="space-y-3">
+          {reorderableModules.map((mod, i) => (
+            <div
+              key={mod.id}
+              className={`relative flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
+                i === reorderIndex ? 'bg-white border-emerald-200' : 'bg-slate-50 hover:bg-white'
+              }`}
+            >
+              <span className="font-medium text-slate-800">{mod.title}</span>
+              <span className="text-slate-500 text-sm">Order: {mod.order ?? 0}</span>
+              <div className="shrink-0">
+                {i > 0 && (
+                  <button
+                    onClick={() => handleReorderMove(mod.id, 'up')}
+                    className="rounded-l bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
+                    title="Pindah ke atas"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {i < reorderableModules.length - 1 && (
+                  <button
+                    onClick={() => handleReorderMove(mod.id, 'down')}
+                    className="rounded-r bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
+                    title="Pindah ke bawah"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        
+        <div className="mt-4 flex gap-3">
+          <button
+            onClick={handleCancelReorder}
+            className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            onClick={() => {
+              // Reorder complete - refresh modules
+              loadAdminOverview();
+              setReorderMode(false);
+            }}
+            className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            Simpan Urutan
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const loadRoadmapProgress = async () => {
+    const modules = listLearningModules();
+    return modules.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }, [token]);
+
   const handleReorderMove = (targetId: string, direction: 'up' | 'down') => {
     if (!token) return;
     handleReorderModule(targetId, direction);
