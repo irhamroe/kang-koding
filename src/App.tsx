@@ -507,16 +507,19 @@ export default function App() {
     return false;
   };
 
-  const handleAdminTokenChange = (nextToken: string | null) => {
-    setAdminToken(nextToken);
-    if (!nextToken && authSession?.role === 'admin') {
-      writeStoredAuthSession(null);
-      setAuthSession(null);
-      setActiveView('learn');
-    } else if (nextToken && authSession?.role === 'admin') {
-      writeStoredAuthSession({ ...authSession, token: nextToken });
-    }
-  };
+  const handleAdminTokenChange = useCallback(
+    (nextToken: string | null) => {
+      setAdminToken(nextToken);
+      if (!nextToken && authSession?.role === 'admin') {
+        writeStoredAuthSession(null);
+        setAuthSession(null);
+        setActiveView('learn');
+      } else if (nextToken && authSession?.role === 'admin') {
+        writeStoredAuthSession({ ...authSession, token: nextToken });
+      }
+    },
+    [authSession],
+  );
 
   const handleToggleFullscreen = () => {
     if (isFullscreen) {

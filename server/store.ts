@@ -208,7 +208,12 @@ function upgradeLegacyModulesIfNeeded(modules: LearningModule[] | undefined): Le
   if (isAllLegacySeed) {
     return structuredClone(DEFAULT_LEARNING_MODULES);
   }
-  return modules;
+  return modules
+    .map((m, idx) => ({
+      ...m,
+      order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
+    }))
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 }
 
 let cache: StoreData | null = null;
@@ -902,6 +907,37 @@ export function deleteLearningModule(id: string): boolean {
     return true;
   }
   return false;
+}
+
+export function reorderLearningModules(orderedIds: string[]): LearningModule[] {
+  const store = ensureStoreLoaded();
+  const byId = new Map(store.learningModules.map((m) => [m.id, m]));
+  const seen = new Set<string>();
+  const reordered: LearningModule[] = [];
+
+  for (const rawId of orderedIds) {
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    const mod = byId.get(id);
+    if (mod && !seen.has(id)) {
+      seen.add(id);
+      reordered.push(mod);
+    }
+  }
+  for (const mod of store.learningModules) {
+    if (!seen.has(mod.id)) {
+      seen.add(mod.id);
+      reordered.push(mod);
+    }
+  }
+
+  store.learningModules = reordered.map((mod, idx) => ({
+    ...mod,
+    order: idx + 1,
+  }));
+
+  persistStore(store);
+  store.learningModules.forEach((mod) => syncLearningModuleToFirestore(mod));
+  return store.learningModules;
 }
 
 // --- Exam Settings ---

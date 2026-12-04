@@ -114,6 +114,7 @@ export interface DebugResult {
 
 export interface LearningModule {
   id: string;
+  order: number;
   title: string;
   grade: string;
   topic: string;

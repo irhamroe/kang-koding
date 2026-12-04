@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Award,
   BookOpen,
   Check,
@@ -106,6 +108,7 @@ const DEFAULT_EXAM_DRAFT: Omit<ExamPackage, 'id'> = {
 };
 
 const DEFAULT_MODULE_DRAFT: Omit<LearningModule, 'id'> = {
+  order: 1,
   title: '',
   grade: 'Kelas X',
   topic: 'Algoritma Dasar',
@@ -239,10 +242,6 @@ export default function AdminDashboard({
 
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
-const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | { mode: 'single'; sub: CodeSubmission }\n    | { mode: 'bulk'; count: number }\n    | null\n  >(null);
-  const [deletingSubmission, setDeletingSubmission] = useState(false);
-  // Banner ref to prevent flickering from rapid state updates
-  const bannerRef = useRef<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
   const [confirmResetRoadmap, setConfirmResetRoadmap] = useState<{
     nis: string;
@@ -286,6 +285,11 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
     return headers;
   }, [token]);
 
+  const onTokenChangeRef = useRef(onTokenChange);
+  useEffect(() => {
+    onTokenChangeRef.current = onTokenChange;
+  }, [onTokenChange]);
+
   const loadAdminOverview = useCallback(async () => {
     if (!token) return;
     setLoadingData(true);
@@ -294,7 +298,7 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.status === 401) {
-        onTokenChange(null);
+        onTokenChangeRef.current(null);
         return;
       }
       const data = await resp.json();
@@ -311,7 +315,7 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
     } finally {
       setLoadingData(false);
     }
-  }, [token, onTokenChange]);
+  }, [token]);
 
   useEffect(() => {
     if (token) {
@@ -951,75 +955,54 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
     }
   };
 
-  // Module reordering state
-  const [reorderMode, setReorderMode] = useState<boolean>(false);
-  const [reorderIndex, setReorderIndex] = useState<number>(0);
-  const [draggingModuleId, setDraggingModuleId] = useState<string | null>(null);
-  const [overIndex, setOverIndex] = useState<number>(-1);
-  const moduleDragRef = useRef<HTMLLIElement>(null);
+  const [reorderingModules, setReorderingModules] = useState(false);
 
-  const handleReorderModule = async (targetId: string, direction: 'up' | 'down') => {
-    if (!token) return;
-    const modules = listLearningModules();
-    const moduleIndex = modules.findIndex((m) => m.id === targetId);
-    if (moduleIndex < 0) return;
-    
-    const targetModule = modules[moduleIndex];
-    const targetOrder = targetModule.order ?? 0;
-    let newOrder: number;
-    
-    if (direction === 'up' && moduleIndex > 0) {
-      const prevModule = modules[moduleIndex - 1];
-      const prevOrder = prevModule.order ?? 0;
-      newOrder = prevOrder;
-      // Swap orders
-      const updatedPrev = { ...prevModule, order: targetOrder };
-      const updatedTarget = { ...targetModule, order: prevOrder };
-      
-      const resp = await fetch(`/api/admin/modules/${encodeURIComponent(targetId)}`, {
+  const sortedLearningModules = useMemo(
+    () => [...learningModules].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
+    [learningModules],
+  );
+
+  const handleMoveModuleOrder = async (targetId: string, direction: 'up' | 'down') => {
+    if (!token || reorderingModules) return;
+    const current = [...sortedLearningModules];
+    const index = current.findIndex((m) => m.id === targetId);
+    if (index < 0) return;
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (swapIndex < 0 || swapIndex >= current.length) return;
+
+    const reordered = [...current];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(swapIndex, 0, moved);
+    const orderedIds = reordered.map((m) => m.id);
+
+    setLearningModules(reordered.map((m, i) => ({ ...m, order: i + 1 })));
+    setReorderingModules(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/modules/reorder', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify(updatedTarget),
+        body: JSON.stringify({ orderedIds }),
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        setLearningModules(data.learningModules);
-        setBanner({ type: 'success', text: 'Urutan modul berhasil diubah.' });
-        onConfigUpdated();
-      }
-    } else if (direction === 'down' && moduleIndex < modules.length - 1) {
-      const nextModule = modules[moduleIndex + 1];
-      const nextOrder = nextModule.order ?? 0;
-      newOrder = nextOrder;
-      // Swap orders
-      const updatedNext = { ...nextModule, order: targetOrder };
-      const updatedTarget = { ...targetModule, order: nextOrder };
-      
-      const resp = await fetch(`/api/admin/modules/${encodeURIComponent(targetId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify(updatedTarget),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        setLearningModules(data.learningModules);
-        setBanner({ type: 'success', text: 'Urutan modul berhasil diubah.' });
-        onConfigUpdated();
-      }
-    }
-  };
-
-  const handleResetRoadmap = async () => {
-    if (!token) return;
-    const resp = await fetch('/api/admin/learning/reset', {
-      method: 'POST',
-      headers: authHeaders,
-    });
-    if (resp.ok) {
       const data = await resp.json();
-      setRoadmapProgress(data.progress);
-      setBanner({ type: 'success', text: `Progres modul roadmap untuk ${data.resetCount} siswa berhasil direset.` });
-      loadAdminOverview();
+      if (!resp.ok || !data.ok) {
+        setLearningModules(current);
+        setBanner({ type: 'error', text: data.error || 'Gagal memperbarui urutan modul.' });
+        return;
+      }
+      if (Array.isArray(data.learningModules)) {
+        setLearningModules(data.learningModules);
+      }
+      setBanner({
+        type: 'success',
+        text: `Urutan modul "${moved.title}" dipindahkan ke urutan #${swapIndex + 1}.`,
+      });
+      onConfigUpdated();
+    } catch {
+      setLearningModules(current);
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat mengatur urutan modul.' });
+    } finally {
+      setReorderingModules(false);
     }
   };
 
@@ -1179,182 +1162,15 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
   };
 
   // --- Roadmap Progress Handlers ---
-  // Module reordering UI
-  const reorderableModules = useMemo(() => {
-    if (!token) return [];
-    const modules = listLearningModules();
-    return modules.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  }, [token]);
-
-  // --- Module Reordering UI ---
-  if (reorderMode && reorderableModules.length > 0) {
-    const targetModule = reorderableModules[reorderIndex];
-    const prevModule = reorderIndex > 0 ? reorderableModules[reorderIndex - 1] : null;
-    const nextModule = reorderIndex < reorderableModules.length - 1 ? reorderableModules[reorderIndex + 1] : null;
-    
-    return (
-      <section className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 mb-6">
-        <h2 className="text-xl font-bold text-emerald-800 mb-4">Urutkan Modul Belajar</h2>
-        <p className="text-slate-600 mb-4">Tegangdrag modul untuk mengubah urutan yang ditampilkan kepada siswa</p>
-        
-        <div className="space-y-3">
-          {reorderableModules.map((mod, i) => (
-            <div
-              key={mod.id}
-              className={`relative flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                i === reorderIndex ? 'bg-white border-emerald-200' : 'bg-slate-50 hover:bg-white'
-              }`}
-            >
-              <span className="font-medium text-slate-800">{mod.title}</span>
-              <span className="text-slate-500 text-sm">Order: {mod.order ?? 0}</span>
-              <div className="shrink-0">
-                {i > 0 && (
-                  <button
-                    onClick={() => handleReorderMove(mod.id, 'up')}
-                    className="rounded-l bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
-                    title="Pindah ke atas"
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {i < reorderableModules.length - 1 && (
-                  <button
-                    onClick={() => handleReorderMove(mod.id, 'down')}
-                    className="rounded-r bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
-                    title="Pindah ke bawah"
-                  >
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-        
-        <div className="mt-4 flex gap-3">
-          <button
-            onClick={handleCancelReorder}
-            className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            Batal
-          </button>
-          <button
-            onClick={() => {
-              // Reorder complete - refresh modules
-              loadAdminOverview();
-              setReorderMode(false);
-            }}
-            className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            Simpan Urutan
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  const loadRoadmapProgress = async () => {
-    const modules = listLearningModules();
-    return modules.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  }, [token]);
-
-  const handleReorderMove = (targetId: string, direction: 'up' | 'down') => {
-    if (!token) return;
-    handleReorderModule(targetId, direction);
-    setReorderMode(false);
-  };
-
-  const handleCancelReorder = () => {
-    setReorderMode(false);
-    setReorderIndex(0);
-  };
-
-  const [reorderMode, setReorderMode] = useState<boolean>(false);
-  const [reorderIndex, setReorderIndex] = useState<number>(0);
-  const [draggingModuleId, setDraggingModuleId] = useState<string | null>(null);
-  const [overIndex, setOverIndex] = useState<number>(-1);
-  const moduleDragRef = useRef<HTMLLIElement>(null);
-
-  // ... existing code ...
-
-  // --- Module Reordering UI ---
-  if (reorderMode && reorderableModules.length > 0) {
-    const targetModule = reorderableModules[reorderIndex];
-    const prevModule = reorderIndex > 0 ? reorderableModules[reorderIndex - 1] : null;
-    const nextModule = reorderIndex < reorderableModules.length - 1 ? reorderableModules[reorderIndex + 1] : null;
-    
-    return (
-      <section className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 mb-6">
-        <h2 className="text-xl font-bold text-emerald-800 mb-4">Urutkan Modul Belajar</h2>
-        <p className="text-slate-600 mb-4">Tegangdrag modul untuk mengubah urutan yang ditampilkan kepada siswa</p>
-        
-        <div className="space-y-3">
-          {reorderableModules.map((mod, i) => (
-            <div
-              key={mod.id}
-              className={`relative flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                i === reorderIndex ? 'bg-white border-emerald-200' : 'bg-slate-50 hover:bg-white'
-              }`}
-            >
-              <span className="font-medium text-slate-800">{mod.title}</span>
-              <span className="text-slate-500 text-sm">Order: {mod.order ?? 0}</span>
-              <div className="shrink-0">
-                {i > 0 && (
-                  <button
-                    onClick={() => handleReorderMove(mod.id, 'up')}
-                    className="rounded-l bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
-                    title="Pindah ke atas"
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {i < reorderableModules.length - 1 && (
-                  <button
-                    onClick={() => handleReorderMove(mod.id, 'down')}
-                    className="rounded-r bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
-                    title="Pindah ke bawah"
-                  >
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-        
-        <div className="mt-4 flex gap-3">
-          <button
-            onClick={handleCancelReorder}
-            className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            Batal
-          </button>
-          <button
-            onClick={() => {
-              // Reorder complete - refresh modules
-              loadAdminOverview();
-              setReorderMode(false);
-            }}
-            className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            Simpan Urutan
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  const loadRoadmapProgress = async () => {
+  const loadRoadmapProgress = useCallback(async () => {
     if (!token) return;
     setRoadmapLoading(true);
-    // Use ref to avoid flickering from rapid state updates
-    bannerRef.current = null;
     try {
       const resp = await fetch('/api/admin/learning/progress', {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (resp.status === 401) {
-        onTokenChange(null);
+        onTokenChangeRef.current(null);
         return;
       }
       const data = await resp.json();
@@ -1362,20 +1178,14 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
         setRoadmapProgress(data.progress);
       } else {
         setRoadmapProgress([]);
-        if (bannerRef.current !== { type: 'error', text: 'Gagal memuat progres roadmap siswa.' }) {
-          setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
-          bannerRef.current = { type: 'error', text: 'Gagal memuat progres roadmap siswa.' };
-        }
+        setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
       }
     } catch {
-      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' }) {
-        setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
-        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' };
-      }
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
     } finally {
       setRoadmapLoading(false);
     }
-  };
+  }, [token]);
 
   const handleToggleRoadmapModule = async (nis: string, moduleId: string, moduleTitle: string, currentlyCompleted: boolean) => {
     if (!token) return;
@@ -1389,37 +1199,34 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
       });
       const data = await resp.json();
       if (resp.ok && data.ok) {
-        setRoadmapProgress((prev) =>
-          prev.map((p) =>
-            p.nis === nis
-              ? {
-                  ...p,
-                  completedModules: action === 'mark'
-                    ? Array.from(new Set([...p.completedModules, moduleId]))
-                    : p.completedModules.filter((m) => m !== moduleId),
-                }
-              : p
-          )
-        );
-        const successText = action === 'mark'
-          ? `Modul "${moduleTitle}" ditandai selesai untuk NIS ${nis}.`
-          : `Modul "${moduleTitle}" dibuka kembali untuk NIS ${nis}.`;
-        if (bannerRef.current !== { type: 'success', text: successText }) {
-          setBanner({ type: 'success', text: successText });
-          bannerRef.current = { type: 'success', text: successText };
-        }
+        const updateEntry = (p: RoadmapProgressEntry): RoadmapProgressEntry => {
+          const nextCompleted = Array.isArray(data.completedModules)
+            ? (data.completedModules as string[])
+            : action === 'mark'
+              ? Array.from(new Set([...p.completedModules, moduleId]))
+              : p.completedModules.filter((m) => m !== moduleId);
+          const total = p.totalModules || learningModules.length;
+          return {
+            ...p,
+            completedModules: nextCompleted,
+            completedCount: nextCompleted.length,
+            progressPercent: total > 0 ? Math.round((nextCompleted.length / total) * 100) : 0,
+          };
+        };
+        setRoadmapProgress((prev) => prev.map((p) => (p.nis === nis ? updateEntry(p) : p)));
+        setInspectingRoadmapStudent((prev) => (prev && prev.nis === nis ? updateEntry(prev) : prev));
+        setBanner({
+          type: 'success',
+          text:
+            action === 'mark'
+              ? `Modul "${moduleTitle}" ditandai selesai untuk NIS ${nis}.`
+              : `Modul "${moduleTitle}" dibuka kembali untuk NIS ${nis}.`,
+        });
       } else {
-        const errorText = data.error || 'Gagal memperbarui progres modul.';
-        if (bannerRef.current !== { type: 'error', text: errorText }) {
-          setBanner({ type: 'error', text: errorText });
-          bannerRef.current = { type: 'error', text: errorText };
-        }
+        setBanner({ type: 'error', text: data.error || 'Gagal memperbarui progres modul.' });
       }
     } catch {
-      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' }) {
-        setBanner({ type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' });
-        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' };
-      }
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' });
     } finally {
       setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
     }
@@ -1442,60 +1249,49 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
       const data = await resp.json();
       if (resp.ok && data.ok) {
         setRoadmapProgress((prev) =>
-          prev.map((p) => (p.nis === nis ? { ...p, completedModules: [], completedCount: 0, progressPercent: 0 } : p))
+          prev.map((p) => (p.nis === nis ? { ...p, completedModules: [], completedCount: 0, progressPercent: 0 } : p)),
         );
-        const successText = `Progres roadmap untuk NIS ${nis} (${nama}) telah direset dan nilai modul dihapus.`;
-        if (bannerRef.current !== { type: 'success', text: successText }) {
-          setBanner({ type: 'success', text: successText });
-          bannerRef.current = { type: 'success', text: successText };
-        }
-      } else {
-        if (bannerRef.current !== { type: 'error', text: data.error || 'Gagal mereset progres roadmap.' }) {
-          setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
-          bannerRef.current = { type: 'error', text: data.error || 'Gagal mereset progres roadmap.' };
-        }
-      }
-    } catch {
-      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' }) {
-        setBanner({ type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' });
-        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' };
-      }
-    } finally {
-      setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
-    }
-  };
+        setModuleGradeInput((prev) => {
+          const next = { ...prev };
+          Object.keys(next).forEach((k) => {
             if (k.startsWith(`${nis}:`)) delete next[k];
           });
           return next;
         });
         setConfirmResetRoadmap(null);
-        setBanner({ type: 'success', text: `Progres roadmap ${nama} telah direset.` });
+        setBanner({
+          type: 'success',
+          text: `Progres roadmap untuk NIS ${nis} (${nama}) telah direset dan nilai modul dihapus.`,
+        });
       } else {
         setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
       }
     } catch {
-      setBanner({ type: 'error', text: 'Gagal menghubungi server saat mereset progres.' });
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' });
     } finally {
       setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
     }
   };
 
-  const loadModuleGrade = async (nis: string, moduleId: string) => {
-    if (!token) return;
-    try {
-      const resp = await fetch(`/api/admin/learning/module-grade?nis=${encodeURIComponent(nis)}&moduleId=${encodeURIComponent(moduleId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.grade !== null && data.grade !== undefined) {
-          setModuleGradeInput((prev) => ({ ...prev, [`${nis}:${moduleId}`]: String(data.grade) }));
+  const loadModuleGrade = useCallback(
+    async (nis: string, moduleId: string) => {
+      if (!token) return;
+      try {
+        const resp = await fetch(`/api/admin/learning/module-grade?nis=${encodeURIComponent(nis)}&moduleId=${encodeURIComponent(moduleId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.grade !== null && data.grade !== undefined) {
+            setModuleGradeInput((prev) => ({ ...prev, [`${nis}:${moduleId}`]: String(data.grade) }));
+          }
         }
+      } catch {
+        // Ignore grade load failures silently
       }
-    } catch {
-      // Ignore grade load failures silently
-    }
-  };
+    },
+    [token],
+  );
 
   const handleSaveModuleGrade = async (nis: string, moduleId: string, moduleTitle: string) => {
     if (!token) return;
@@ -2729,7 +2525,10 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                       setExamDraft(structuredClone(DEFAULT_EXAM_DRAFT));
                     } else {
                       setEditingModuleId(null);
-                      setModuleDraft(structuredClone(DEFAULT_MODULE_DRAFT));
+                      setModuleDraft({
+                        ...structuredClone(DEFAULT_MODULE_DRAFT),
+                        order: sortedLearningModules.length + 1,
+                      });
                     }
                   }}
                   className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-blue-700 px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:bg-blue-800"
@@ -3043,7 +2842,7 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-                  <div className="md:col-span-5">
+                  <div className="md:col-span-4">
                     <label className="block text-xs font-semibold text-slate-700">Judul Modul</label>
                     <input
                       type="text"
@@ -3052,6 +2851,22 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                       onChange={(e) => setModuleDraft({ ...moduleDraft, title: e.target.value })}
                       placeholder="Contoh: 06. Pencarian Linier pada Daftar"
                       className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                  </div>
+                  <div className="md:col-span-1">
+                    <label className="block text-xs font-semibold text-slate-700">Urutan</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={moduleDraft.order ?? 1}
+                      onChange={(e) =>
+                        setModuleDraft({
+                          ...moduleDraft,
+                          order: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-2.5 text-sm font-mono tabular-nums"
                     />
                   </div>
                   <div className="md:col-span-2">
@@ -3361,51 +3176,91 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
 
             {/* LIST OF LEARNING MODULES */}
             {questionKind === 'module' && (
-              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-                {learningModules.map((mod) => (
-                  <div
-                    key={mod.id}
-                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <BookOpen className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                        <span>{mod.grade}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{mod.topic}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{mod.duration}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{mod.testCases.length} uji</span>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
+                  <span>
+                    Urutan modul di bawah ini menentukan urutan belajar dan pembukaan kunci materi siswa di Roadmap.
+                  </span>
+                  <span className="font-semibold">
+                    {reorderingModules ? 'Menyimpan urutan...' : `${sortedLearningModules.length} Modul`}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                  {sortedLearningModules.map((mod, idx) => (
+                    <div
+                      key={mod.id}
+                      className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="inline-flex items-center rounded-md bg-blue-100 px-2 py-0.5 font-mono text-[11px] font-bold text-blue-800">
+                            #{idx + 1}
+                          </span>
+                          <BookOpen className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                          <span>{mod.grade}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{mod.topic}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{mod.duration}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">{mod.testCases.length} uji</span>
+                        </div>
+                        <h3 className="mt-1 text-base font-semibold text-slate-900">{mod.title}</h3>
+                        <p className="mt-1 text-sm text-slate-600">{mod.description}</p>
                       </div>
-                      <h3 className="mt-1 text-base font-semibold text-slate-900">{mod.title}</h3>
-                      <p className="mt-1 text-sm text-slate-600">{mod.description}</p>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingModuleId(mod.id);
-                          const { id: _id, ...rest } = mod;
-                          setModuleDraft(structuredClone(rest));
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteModule(mod.id)}
-                        title="Hapus modul"
-                        className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="mr-1 inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveModuleOrder(mod.id, 'up')}
+                            disabled={idx === 0 || reorderingModules}
+                            title="Pindahkan ke atas"
+                            aria-label={`Pindahkan ${mod.title} ke atas`}
+                            className="rounded-md p-1.5 text-slate-600 hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveModuleOrder(mod.id, 'down')}
+                            disabled={idx === sortedLearningModules.length - 1 || reorderingModules}
+                            title="Pindahkan ke bawah"
+                            aria-label={`Pindahkan ${mod.title} ke bawah`}
+                            className="rounded-md p-1.5 text-slate-600 hover:bg-white hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-35"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingModuleId(mod.id);
+                            const { id: _id, ...rest } = mod;
+                            setModuleDraft(structuredClone(rest));
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteModule(mod.id)}
+                          title="Hapus modul"
+                          className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                  {sortedLearningModules.length === 0 && (
+                    <p className="px-5 py-10 text-center text-sm text-slate-500">
+                      Belum ada modul belajar. Klik <strong>Tambah Modul Belajar</strong> untuk memulai.
+                    </p>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -3421,12 +3276,18 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                 <p className="text-xs text-slate-500">Pantau kemajuan modul Python setiap siswa, tandai selesai, buka kembali, atau reset progres secara manual.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {/* roadmap loading always renders button, just disabled */}
-                <button type="button" onClick={loadRoadmapProgress} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" disabled={roadmapLoading}>\n                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span>Segarkan</span>\n                </button>
-                  <button type="button" onClick={loadRoadmapProgress} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" disabled={roadmapLoading}>
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span>Segarkan</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void loadRoadmapProgress()}
+                  disabled={roadmapLoading}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${roadmapLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Segarkan</span>
+                </button>
               </div>
             </div>
 
@@ -3542,7 +3403,7 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {learningModules.map((mod) => {
+                      {sortedLearningModules.map((mod) => {
                         const done = inspectingRoadmapStudent.completedModules.includes(mod.id);
                         return (
                           <tr key={mod.id} className="hover:bg-slate-50">
@@ -3593,7 +3454,10 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                   type="button"
                   onClick={() => {
                     setEditingModuleId(null);
-                    setModuleDraft(structuredClone(DEFAULT_MODULE_DRAFT));
+                    setModuleDraft({
+                      ...structuredClone(DEFAULT_MODULE_DRAFT),
+                      order: sortedLearningModules.length + 1,
+                    });
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
                 >
@@ -3614,10 +3478,15 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {learningModules.map((mod) => (
+                    {sortedLearningModules.map((mod, idx) => (
                       <tr key={mod.id} className="hover:bg-slate-50">
                         <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{mod.title}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-medium text-slate-900">{mod.title}</span>
+                          </div>
                           <div className="text-[11px] text-slate-500">{mod.description.slice(0, 80)}{mod.description.length > 80 ? '…' : ''}</div>
                         </td>
                         <td className="px-4 py-3">{mod.topic}</td>
@@ -3627,9 +3496,28 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => handleMoveModuleOrder(mod.id, 'up')}
+                              disabled={idx === 0 || reorderingModules}
+                              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-blue-700 disabled:opacity-35"
+                              title="Naikkan urutan"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveModuleOrder(mod.id, 'down')}
+                              disabled={idx === sortedLearningModules.length - 1 || reorderingModules}
+                              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-blue-700 disabled:opacity-35"
+                              title="Turunkan urutan"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setEditingModuleId(mod.id);
                                 setModuleDraft({
+                                  order: mod.order ?? idx + 1,
                                   title: mod.title,
                                   grade: mod.grade,
                                   topic: mod.topic,

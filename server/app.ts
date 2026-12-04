@@ -49,6 +49,7 @@ import {
   listSubmissions,
   getStudentModuleGrade,
   markStudentModuleCompleted,
+  reorderLearningModules,
   setStudentModuleGrade,
   unmarkStudentModuleCompleted,
   resetStudentModules,
@@ -1057,8 +1058,16 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
 
+    const existingModules = listLearningModules();
+    const maxOrder = existingModules.reduce((max, m) => Math.max(max, m.order ?? 0), 0);
+    const parsedOrder =
+      typeof req.body?.order === 'number' && Number.isFinite(req.body.order) && req.body.order > 0
+        ? Math.round(req.body.order)
+        : maxOrder + 1;
+
     const mod: LearningModule = {
       id: `mod-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      order: parsedOrder,
       title: title.slice(0, 120),
       grade:
         typeof req.body?.grade === 'string' && req.body.grade.trim()
@@ -1095,6 +1104,16 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({ ok: true, module: saved, learningModules: listLearningModules() });
   });
 
+  app.put('/api/admin/modules/reorder', requireTeacherAuth, (req, res) => {
+    const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : [];
+    if (orderedIds.length === 0) {
+      res.status(400).json({ error: 'Daftar urutan modul wajib diisi.' });
+      return;
+    }
+    const updated = reorderLearningModules(orderedIds);
+    res.json({ ok: true, learningModules: updated });
+  });
+
   app.put('/api/admin/modules/:id', requireTeacherAuth, (req, res) => {
     const id = req.params.id;
     const existing = listLearningModules().find((m) => m.id === id);
@@ -1105,6 +1124,10 @@ export async function createApiApp(): Promise<express.Express> {
 
     const updated: LearningModule = {
       ...existing,
+      order:
+        typeof req.body?.order === 'number' && Number.isFinite(req.body.order) && req.body.order > 0
+          ? Math.round(req.body.order)
+          : existing.order ?? 999,
       title:
         typeof req.body?.title === 'string' && req.body.title.trim()
           ? req.body.title.trim().slice(0, 120)

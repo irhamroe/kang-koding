@@ -264,7 +264,7 @@ export default function StudentRoadmapView({
     modules.length > 0 ? Math.round((completedCount / modules.length) * 100) : 0;
 
   const currentNextModule = useMemo(
-    () => moduleStates.find((m) => m.isCurrent)?.module ?? (sortedModules[0]?.module ?? null),
+    () => moduleStates.find((m) => m.isCurrent)?.module ?? (sortedModules[0] ?? null),
     [moduleStates, sortedModules],
   );
 
