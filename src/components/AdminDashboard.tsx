@@ -1650,7 +1650,7 @@ export default function AdminDashboard({
     },
     {
       id: 'submissions',
-      label: 'Hasil Pekerjaan',
+      label: 'Monitor Ujian',
       tag: 'Evaluasi',
       subtitle: 'Kontrol kiriman kode Python siswa, status eksekusi, pelanggaran, dan penilaian guru',
       icon: Code2,
@@ -2251,7 +2251,7 @@ export default function AdminDashboard({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Hasil Pekerjaan &amp; Kiriman Kode ({filteredSubmissions.length})
+                  Monitor Ujian &amp; Kiriman Kode ({filteredSubmissions.length})
                 </h2>
                 <p className="text-xs text-slate-500">
                   Periksa kode Python siswa, lihat output eksekusi &amp; pelanggaran, serta berikan nilai guru.
