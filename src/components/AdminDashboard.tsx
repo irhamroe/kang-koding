@@ -951,6 +951,78 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
     }
   };
 
+  // Module reordering state
+  const [reorderMode, setReorderMode] = useState<boolean>(false);
+  const [reorderIndex, setReorderIndex] = useState<number>(0);
+  const [draggingModuleId, setDraggingModuleId] = useState<string | null>(null);
+  const [overIndex, setOverIndex] = useState<number>(-1);
+  const moduleDragRef = useRef<HTMLLIElement>(null);
+
+  const handleReorderModule = async (targetId: string, direction: 'up' | 'down') => {
+    if (!token) return;
+    const modules = listLearningModules();
+    const moduleIndex = modules.findIndex((m) => m.id === targetId);
+    if (moduleIndex < 0) return;
+    
+    const targetModule = modules[moduleIndex];
+    const targetOrder = targetModule.order ?? 0;
+    let newOrder: number;
+    
+    if (direction === 'up' && moduleIndex > 0) {
+      const prevModule = modules[moduleIndex - 1];
+      const prevOrder = prevModule.order ?? 0;
+      newOrder = prevOrder;
+      // Swap orders
+      const updatedPrev = { ...prevModule, order: targetOrder };
+      const updatedTarget = { ...targetModule, order: prevOrder };
+      
+      const resp = await fetch(`/api/admin/modules/${encodeURIComponent(targetId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify(updatedTarget),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        setLearningModules(data.learningModules);
+        setBanner({ type: 'success', text: 'Urutan modul berhasil diubah.' });
+        onConfigUpdated();
+      }
+    } else if (direction === 'down' && moduleIndex < modules.length - 1) {
+      const nextModule = modules[moduleIndex + 1];
+      const nextOrder = nextModule.order ?? 0;
+      newOrder = nextOrder;
+      // Swap orders
+      const updatedNext = { ...nextModule, order: targetOrder };
+      const updatedTarget = { ...targetModule, order: nextOrder };
+      
+      const resp = await fetch(`/api/admin/modules/${encodeURIComponent(targetId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify(updatedTarget),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        setLearningModules(data.learningModules);
+        setBanner({ type: 'success', text: 'Urutan modul berhasil diubah.' });
+        onConfigUpdated();
+      }
+    }
+  };
+
+  const handleResetRoadmap = async () => {
+    if (!token) return;
+    const resp = await fetch('/api/admin/learning/reset', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      setRoadmapProgress(data.progress);
+      setBanner({ type: 'success', text: `Progres modul roadmap untuk ${data.resetCount} siswa berhasil direset.` });
+      loadAdminOverview();
+    }
+  };
+
   // --- Student & Grade Handlers ---
   const handleBulkUpload = async (file: File | undefined) => {
     if (!file || !token) return;
@@ -1107,6 +1179,99 @@ const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | {
   };
 
   // --- Roadmap Progress Handlers ---
+  // Module reordering UI
+  const reorderableModules = useMemo(() => {
+    if (!token) return [];
+    const modules = listLearningModules();
+    return modules.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }, [token]);
+
+  const handleReorderMove = (targetId: string, direction: 'up' | 'down') => {
+    if (!token) return;
+    handleReorderModule(targetId, direction);
+    setReorderMode(false);
+  };
+
+  const handleCancelReorder = () => {
+    setReorderMode(false);
+    setReorderIndex(0);
+  };
+
+  const [reorderMode, setReorderMode] = useState<boolean>(false);
+  const [reorderIndex, setReorderIndex] = useState<number>(0);
+  const [draggingModuleId, setDraggingModuleId] = useState<string | null>(null);
+  const [overIndex, setOverIndex] = useState<number>(-1);
+  const moduleDragRef = useRef<HTMLLIElement>(null);
+
+  // ... existing code ...
+
+  // --- Module Reordering UI ---
+  if (reorderMode && reorderableModules.length > 0) {
+    const targetModule = reorderableModules[reorderIndex];
+    const prevModule = reorderIndex > 0 ? reorderableModules[reorderIndex - 1] : null;
+    const nextModule = reorderIndex < reorderableModules.length - 1 ? reorderableModules[reorderIndex + 1] : null;
+    
+    return (
+      <section className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 mb-6">
+        <h2 className="text-xl font-bold text-emerald-800 mb-4">Urutkan Modul Belajar</h2>
+        <p className="text-slate-600 mb-4">Tegangdrag modul untuk mengubah urutan yang ditampilkan kepada siswa</p>
+        
+        <div className="space-y-3">
+          {reorderableModules.map((mod, i) => (
+            <div
+              key={mod.id}
+              className={`relative flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
+                i === reorderIndex ? 'bg-white border-emerald-200' : 'bg-slate-50 hover:bg-white'
+              }`}
+            >
+              <span className="font-medium text-slate-800">{mod.title}</span>
+              <span className="text-slate-500 text-sm">Order: {mod.order ?? 0}</span>
+              <div className="shrink-0">
+                {i > 0 && (
+                  <button
+                    onClick={() => handleReorderMove(mod.id, 'up')}
+                    className="rounded-l bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
+                    title="Pindah ke atas"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {i < reorderableModules.length - 1 && (
+                  <button
+                    onClick={() => handleReorderMove(mod.id, 'down')}
+                    className="rounded-r bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-100"
+                    title="Pindah ke bawah"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        
+        <div className="mt-4 flex gap-3">
+          <button
+            onClick={handleCancelReorder}
+            className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            onClick={() => {
+              // Reorder complete - refresh modules
+              loadAdminOverview();
+              setReorderMode(false);
+            }}
+            className="flex-1 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            Simpan Urutan
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   const loadRoadmapProgress = async () => {
     if (!token) return;
     setRoadmapLoading(true);

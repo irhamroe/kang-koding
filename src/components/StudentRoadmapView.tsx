@@ -234,11 +234,13 @@ export default function StudentRoadmapView({
 
   const completedSet = useMemo(() => new Set(completedIds), [completedIds]);
 
+  const sortedModules = useMemo(() => [...modules].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [modules]);
+
   const moduleStates = useMemo(() => {
     let foundCurrent = false;
-    return modules.map((mod, idx) => {
+    return sortedModules.map((mod, idx) => {
       const completed = completedSet.has(mod.id);
-      const prevCompleted = idx === 0 || completedSet.has(modules[idx - 1].id);
+      const prevCompleted = idx === 0 || completedSet.has(sortedModules[idx - 1]?.id);
       const unlocked = completed || prevCompleted;
       const isCurrent = unlocked && !completed && !foundCurrent;
       if (isCurrent) {
@@ -252,7 +254,7 @@ export default function StudentRoadmapView({
         isCurrent,
       };
     });
-  }, [modules, completedSet]);
+  }, [sortedModules, completedSet]);
 
   const completedCount = useMemo(
     () => moduleStates.filter((m) => m.completed).length,
@@ -262,8 +264,8 @@ export default function StudentRoadmapView({
     modules.length > 0 ? Math.round((completedCount / modules.length) * 100) : 0;
 
   const currentNextModule = useMemo(
-    () => moduleStates.find((m) => m.isCurrent)?.module ?? moduleStates[0]?.module ?? null,
-    [moduleStates],
+    () => moduleStates.find((m) => m.isCurrent)?.module ?? (sortedModules[0]?.module ?? null),
+    [moduleStates, sortedModules],
   );
 
   const activeEntry = useMemo(
