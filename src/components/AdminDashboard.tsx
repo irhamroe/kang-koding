@@ -239,6 +239,10 @@ export default function AdminDashboard({
 
   // Confirmation toggles (avoid window.confirm)
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+const [confirmDeleteSubmission, setConfirmDeleteSubmission] = useState<\n    | { mode: 'single'; sub: CodeSubmission }\n    | { mode: 'bulk'; count: number }\n    | null\n  >(null);
+  const [deletingSubmission, setDeletingSubmission] = useState(false);
+  // Banner ref to prevent flickering from rapid state updates
+  const bannerRef = useRef<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmClearLogs, setConfirmClearLogs] = useState(false);
   const [confirmResetRoadmap, setConfirmResetRoadmap] = useState<{
     nis: string;
@@ -1106,7 +1110,8 @@ export default function AdminDashboard({
   const loadRoadmapProgress = async () => {
     if (!token) return;
     setRoadmapLoading(true);
-    setBanner(null);
+    // Use ref to avoid flickering from rapid state updates
+    bannerRef.current = null;
     try {
       const resp = await fetch('/api/admin/learning/progress', {
         headers: { Authorization: `Bearer ${token}` },
@@ -1120,10 +1125,16 @@ export default function AdminDashboard({
         setRoadmapProgress(data.progress);
       } else {
         setRoadmapProgress([]);
-        setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
+        if (bannerRef.current !== { type: 'error', text: 'Gagal memuat progres roadmap siswa.' }) {
+          setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
+          bannerRef.current = { type: 'error', text: 'Gagal memuat progres roadmap siswa.' };
+        }
       }
     } catch {
-      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
+      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' }) {
+        setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
+        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' };
+      }
     } finally {
       setRoadmapLoading(false);
     }
@@ -1153,17 +1164,25 @@ export default function AdminDashboard({
               : p
           )
         );
-        setBanner({
-          type: 'success',
-          text: action === 'mark'
-            ? `Modul "${moduleTitle}" ditandai selesai untuk NIS ${nis}.`
-            : `Modul "${moduleTitle}" dibuka kembali untuk NIS ${nis}.`,
-        });
+        const successText = action === 'mark'
+          ? `Modul "${moduleTitle}" ditandai selesai untuk NIS ${nis}.`
+          : `Modul "${moduleTitle}" dibuka kembali untuk NIS ${nis}.`;
+        if (bannerRef.current !== { type: 'success', text: successText }) {
+          setBanner({ type: 'success', text: successText });
+          bannerRef.current = { type: 'success', text: successText };
+        }
       } else {
-        setBanner({ type: 'error', text: data.error || 'Gagal memperbarui progres modul.' });
+        const errorText = data.error || 'Gagal memperbarui progres modul.';
+        if (bannerRef.current !== { type: 'error', text: errorText }) {
+          setBanner({ type: 'error', text: errorText });
+          bannerRef.current = { type: 'error', text: errorText };
+        }
       }
     } catch {
-      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' });
+      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' }) {
+        setBanner({ type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' });
+        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat memperbarui modul.' };
+      }
     } finally {
       setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
     }
@@ -1188,9 +1207,26 @@ export default function AdminDashboard({
         setRoadmapProgress((prev) =>
           prev.map((p) => (p.nis === nis ? { ...p, completedModules: [], completedCount: 0, progressPercent: 0 } : p))
         );
-        setModuleGradeInput((prev) => {
-          const next = { ...prev };
-          Object.keys(next).forEach((k) => {
+        const successText = `Progres roadmap untuk NIS ${nis} (${nama}) telah direset dan nilai modul dihapus.`;
+        if (bannerRef.current !== { type: 'success', text: successText }) {
+          setBanner({ type: 'success', text: successText });
+          bannerRef.current = { type: 'success', text: successText };
+        }
+      } else {
+        if (bannerRef.current !== { type: 'error', text: data.error || 'Gagal mereset progres roadmap.' }) {
+          setBanner({ type: 'error', text: data.error || 'Gagal mereset progres roadmap.' });
+          bannerRef.current = { type: 'error', text: data.error || 'Gagal mereset progres roadmap.' };
+        }
+      }
+    } catch {
+      if (bannerRef.current !== { type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' }) {
+        setBanner({ type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' });
+        bannerRef.current = { type: 'error', text: 'Gagal menghubungi server saat mereset progres roadmap.' };
+      }
+    } finally {
+      setRoadmapActionLoading((prev) => ({ ...prev, [nis]: false }));
+    }
+  };
             if (k.startsWith(`${nis}:`)) delete next[k];
           });
           return next;
@@ -3148,7 +3184,8 @@ export default function AdminDashboard({
                 <p className="text-xs text-slate-500">Pantau kemajuan modul Python setiap siswa, tandai selesai, buka kembali, atau reset progres secara manual.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {!roadmapLoading && (
+                {/* roadmap loading always renders button, just disabled */}
+                <button type="button" onClick={loadRoadmapProgress} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" disabled={roadmapLoading}>\n                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span>Segarkan</span>\n                </button>
                   <button type="button" onClick={loadRoadmapProgress} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" disabled={roadmapLoading}>
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span>Segarkan</span>
                   </button>

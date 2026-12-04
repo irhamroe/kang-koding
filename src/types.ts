@@ -127,6 +127,7 @@ export interface LearningModule {
   sampleInput: string;
   starterCode: Record<Language, string>;
   testCases: TestCase[];
+  order: number;
 }
 
 export interface ExamPackage {

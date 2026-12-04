@@ -20,6 +20,7 @@ export const DEFAULT_LEARNING_MODULES: LearningModule[] = [
     grade: 'Tahap 1 · Fondasi',
     topic: 'Variabel, str, int, float & bool',
     duration: '15 menit',
+    order: 1,
     description:
       'Pahami cara menyimpan data ke dalam variabel dan mengenal tipe data dasar di Python seperti teks (str), bilangan bulat (int), desimal (float), dan logika (bool).',
     material: `Di Python, variabel berfungsi sebagai wadah untuk menyimpan data menggunakan tanda \`=\` tanpa perlu mendeklarasikan tipe datanya terlebih dahulu:
@@ -85,6 +86,7 @@ int main() {
     grade: 'Tahap 2 · Dasar',
     topic: 'input(), print() & f-string',
     duration: '15 menit',
+    order: 2,
     description:
       'Pelajari cara membaca masukan interaktif dari pengguna menggunakan fungsi input() dan menampilkan keluaran yang rapi dengan print() serta f-string.',
     material: `Fungsi \`input()\` selalu membaca satu baris teks dari pengguna, sedangkan \`print()\` menampilkannya ke layar:
@@ -146,6 +148,7 @@ int main() {
     grade: 'Tahap 3 · Dasar',
     topic: 'Operator Aritmetika & Perbandingan',
     duration: '20 menit',
+    order: 3,
     description:
       'Kuasai penggunaan operator aritmetika (+, -, *, /, //, %, **) dan ekspresi perhitungan matematis di Python.',
     material: `Python menyediakan operator aritmetika untuk mengolah data angka:
@@ -205,6 +208,7 @@ int main() {
     grade: 'Tahap 4 · Logika',
     topic: 'if / elif / else',
     duration: '20 menit',
+    order: 4,
     description:
       'Gunakan struktur percabangan untuk mengambil keputusan secara otomatis berdasarkan kondisi nilai tertentu.',
     material: `Percabangan di Python menggunakan kata kunci \`if\`, \`elif\`, dan \`else\` disertai **indentasi (4 spasi)** di dalam setiap bloknya:
@@ -274,6 +278,7 @@ int main() {
     grade: 'Tahap 5 · Iterasi',
     topic: 'for, range() & while',
     duration: '25 menit',
+    order: 5,
     description:
       'Pelajari cara mengulang blok kode menggunakan for/range dan pola akumulator untuk menjumlahkan bilangan genap dari 1 sampai N.',
     material: `Untuk mengulang dari \`1\` hingga \`n\`, gunakan \`range(1, n + 1)\`. Kombinasikan dengan operator modulo \`%\` untuk memeriksa bilangan genap:
@@ -333,6 +338,7 @@ int main() {
     grade: 'Tahap 6 · Struktur Data',
     topic: 'List, Indexing & Iterasi Elemen',
     duration: '30 menit',
+    order: 6,
     description:
       'Gunakan struktur data list untuk menyimpan sekumpulan nilai dalam satu variabel, lalu cari nilai tertinggi dan rata-ratanya.',
     material: `\`list\` memungkinkan penyimpanan banyak elemen berurutan dalam satu variabel:
@@ -408,6 +414,7 @@ int main() {
     grade: 'Tahap 7 · Modularitas',
     topic: 'def Fungsi, Parameter & return',
     duration: '30 menit',
+    order: 7,
     description:
       'Bangun fungsi modular sendiri menggunakan def dan return untuk memecah logika perhitungan menjadi blok kode yang rapi.',
     material: `Fungsi didefinisikan dengan kata kunci \`def\` dan mengembalikan hasil dengan \`return\`:

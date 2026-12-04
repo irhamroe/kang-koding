@@ -885,6 +885,8 @@ export function upsertLearningModule(mod: LearningModule): LearningModule {
   } else {
     store.learningModules.push(mod);
   }
+  // Re-sort modules by order after upsert
+  store.learningModules.sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   persistStore(store);
   syncLearningModuleToFirestore(mod);
   return mod;
