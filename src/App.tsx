@@ -9,6 +9,7 @@ import TopNav from './components/TopNav';
 import WelcomeView from './components/WelcomeView';
 import { EXAM_PACKAGES, LEARNING_MODULES } from './data/curriculum';
 import { playViolationAlertSound, primeViolationAudio } from './utils/alertSound';
+import { useRealtimeSync } from './utils/realtimeSync';
 import type {
   AppView,
   AuthSession,
@@ -125,7 +126,7 @@ export default function App() {
 
   const refreshPublicConfig = useCallback(async () => {
     try {
-      const resp = await fetch('/api/public/config');
+      const resp = await fetch(`/api/public/config?_t=${Date.now()}`, { cache: 'no-store' });
       if (!resp.ok) return;
       const data = await resp.json();
       if (Array.isArray(data.learningModules) && data.learningModules.length > 0) {
@@ -144,18 +145,11 @@ export default function App() {
 
   useEffect(() => {
     refreshPublicConfig();
-    const handleFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshPublicConfig();
-      }
-    };
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
-    };
   }, [refreshPublicConfig]);
+
+  useRealtimeSync(['config'], () => {
+    void refreshPublicConfig();
+  });
 
   const requestFullscreen = useCallback(async (): Promise<boolean> => {
     primeViolationAudio();

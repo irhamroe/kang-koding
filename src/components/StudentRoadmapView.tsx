@@ -33,6 +33,7 @@ import {
   type BrowserPythonController,
   type BrowserUiOptions,
 } from '../utils/browserPython';
+import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import CodeEditor from './CodeEditor';
 import UiPreviewPanel from './UiPreviewPanel';
 
@@ -204,33 +205,39 @@ export default function StudentRoadmapView({
   const segSeqRef = useRef<number>(1);
   const runStartRef = useRef<number>(0);
 
-  // Sync progress from server on mount
-  useEffect(() => {
+  // Sync progress from server on mount & on real-time changes
+  const syncProgressFromServer = useCallback(async () => {
     if (!studentNis) return;
-    let cancelled = false;
-    fetch(`/api/learning/progress?nis=${encodeURIComponent(studentNis)}&_t=${Date.now()}`, {
-      cache: 'no-store',
-    })
-      .then((r) => r.json())
-      .then((data: { completedModules?: string[] }) => {
-        if (cancelled || !Array.isArray(data.completedModules)) return;
-        setCompletedIds((prev) => {
-          const merged = Array.from(new Set([...prev, ...data.completedModules!]));
-          try {
-            window.localStorage.setItem(progressStorageKey, JSON.stringify(merged));
-          } catch {
-            // Ignore storage write error
-          }
-          return merged;
-        });
-      })
-      .catch(() => {
-        // Keep local progress if offline
+    try {
+      const resp = await fetch(`/api/learning/progress?nis=${encodeURIComponent(studentNis)}&_t=${Date.now()}`, {
+        cache: 'no-store',
       });
-    return () => {
-      cancelled = true;
-    };
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { found?: boolean; completedModules?: string[] };
+      if (!Array.isArray(data.completedModules)) return;
+      if (data.found === false) return;
+      setCompletedIds(data.completedModules);
+      try {
+        window.localStorage.setItem(progressStorageKey, JSON.stringify(data.completedModules));
+      } catch {
+        // Ignore storage write error
+      }
+    } catch {
+      // Keep local progress if offline
+    }
   }, [progressStorageKey, studentNis]);
+
+  useEffect(() => {
+    void syncProgressFromServer();
+  }, [syncProgressFromServer]);
+
+  useRealtimeSync(
+    ['students', 'config'],
+    () => {
+      void syncProgressFromServer();
+    },
+    Boolean(studentNis),
+  );
 
   const completedSet = useMemo(() => new Set(completedIds), [completedIds]);
 
@@ -408,6 +415,7 @@ export default function StudentRoadmapView({
             });
           }
         }
+        triggerCrossTabSyncNotice();
       } catch {
         // Keep local completion state cleanly
       }

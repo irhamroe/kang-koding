@@ -55,6 +55,10 @@ import {
   type BrowserPythonController,
   type BrowserUiOptions,
 } from '../utils/browserPython';
+import {
+  useRealtimeSync,
+  useRealtimeSyncStatus,
+} from '../utils/realtimeSync';
 import UiPreviewPanel from './UiPreviewPanel';
 
 interface AdminDashboardProps {
@@ -290,36 +294,57 @@ export default function AdminDashboard({
     onTokenChangeRef.current = onTokenChange;
   }, [onTokenChange]);
 
-  const loadAdminOverview = useCallback(async () => {
-    if (!token) return;
-    setLoadingData(true);
-    try {
-      const resp = await fetch('/api/admin/overview', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resp.status === 401) {
-        onTokenChangeRef.current(null);
-        return;
+  const syncStatus = useRealtimeSyncStatus(Boolean(token));
+
+  const loadAdminOverview = useCallback(
+    async (options?: { silent?: boolean; includeSettings?: boolean }) => {
+      if (!token) return;
+      const silent = Boolean(options?.silent);
+      const includeSettings = options?.includeSettings ?? true;
+      if (!silent) {
+        setLoadingData(true);
       }
-      const data = await resp.json();
-      setStudents(Array.isArray(data.students) ? data.students : []);
-      setLogs(Array.isArray(data.logs) ? data.logs : []);
-      setSubmissions(Array.isArray(data.submissions) ? data.submissions : []);
-      setExamPackages(Array.isArray(data.examPackages) ? data.examPackages : []);
-      setLearningModules(Array.isArray(data.learningModules) ? data.learningModules : []);
-      if (data.examSettings) {
-        setSettings(data.examSettings);
+      try {
+        const resp = await fetch(`/api/admin/overview?_t=${Date.now()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (resp.status === 401) {
+          onTokenChangeRef.current(null);
+          return;
+        }
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const nextSubmissions: CodeSubmission[] = Array.isArray(data.submissions)
+          ? data.submissions
+          : [];
+        setStudents(Array.isArray(data.students) ? data.students : []);
+        setLogs(Array.isArray(data.logs) ? data.logs : []);
+        setSubmissions(nextSubmissions);
+        setInspectingSubmission((prev) =>
+          prev ? nextSubmissions.find((s) => s.id === prev.id) ?? null : null,
+        );
+        setExamPackages(Array.isArray(data.examPackages) ? data.examPackages : []);
+        setLearningModules(Array.isArray(data.learningModules) ? data.learningModules : []);
+        if (data.examSettings && includeSettings) {
+          setSettings(data.examSettings);
+        }
+      } catch {
+        if (!silent) {
+          setBanner({ type: 'error', text: 'Gagal memuat data admin dari server.' });
+        }
+      } finally {
+        if (!silent) {
+          setLoadingData(false);
+        }
       }
-    } catch {
-      setBanner({ type: 'error', text: 'Gagal memuat data admin dari server.' });
-    } finally {
-      setLoadingData(false);
-    }
-  }, [token]);
+    },
+    [token],
+  );
 
   useEffect(() => {
     if (token) {
-      loadAdminOverview();
+      void loadAdminOverview();
     }
   }, [token, loadAdminOverview]);
 
@@ -1162,30 +1187,44 @@ export default function AdminDashboard({
   };
 
   // --- Roadmap Progress Handlers ---
-  const loadRoadmapProgress = useCallback(async () => {
-    if (!token) return;
-    setRoadmapLoading(true);
-    try {
-      const resp = await fetch('/api/admin/learning/progress', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resp.status === 401) {
-        onTokenChangeRef.current(null);
-        return;
+  const loadRoadmapProgress = useCallback(
+    async (silent = false) => {
+      if (!token) return;
+      if (!silent) {
+        setRoadmapLoading(true);
       }
-      const data = await resp.json();
-      if (data.ok && Array.isArray(data.progress)) {
-        setRoadmapProgress(data.progress);
-      } else {
-        setRoadmapProgress([]);
-        setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
+      try {
+        const resp = await fetch(`/api/admin/learning/progress?_t=${Date.now()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (resp.status === 401) {
+          onTokenChangeRef.current(null);
+          return;
+        }
+        const data = await resp.json();
+        if (data.ok && Array.isArray(data.progress)) {
+          const nextProgress = data.progress as RoadmapProgressEntry[];
+          setRoadmapProgress(nextProgress);
+          setInspectingRoadmapStudent((prev) =>
+            prev ? nextProgress.find((p) => p.nis === prev.nis) ?? null : null,
+          );
+        } else if (!silent) {
+          setRoadmapProgress([]);
+          setBanner({ type: 'error', text: 'Gagal memuat progres roadmap siswa.' });
+        }
+      } catch {
+        if (!silent) {
+          setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
+        }
+      } finally {
+        if (!silent) {
+          setRoadmapLoading(false);
+        }
       }
-    } catch {
-      setBanner({ type: 'error', text: 'Gagal menghubungi server saat memuat progres roadmap.' });
-    } finally {
-      setRoadmapLoading(false);
-    }
-  }, [token]);
+    },
+    [token],
+  );
 
   const handleToggleRoadmapModule = async (nis: string, moduleId: string, moduleTitle: string, currentlyCompleted: boolean) => {
     if (!token) return;
@@ -1325,9 +1364,23 @@ export default function AdminDashboard({
 
   useEffect(() => {
     if (token) {
-      loadRoadmapProgress();
+      void loadRoadmapProgress();
     }
   }, [token, loadRoadmapProgress]);
+
+  useRealtimeSync(
+    ['config', 'students', 'submissions', 'logs'],
+    (changed) => {
+      void loadAdminOverview({
+        silent: true,
+        includeSettings: changed.includes('config'),
+      });
+      if (changed.includes('students') || changed.includes('config')) {
+        void loadRoadmapProgress(true);
+      }
+    },
+    Boolean(token),
+  );
 
   useEffect(() => {
     if (!token || !inspectingRoadmapStudent) return;
@@ -1798,6 +1851,27 @@ export default function AdminDashboard({
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <div
+              className={`hidden items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold md:inline-flex ${
+                syncStatus.connected
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+              title={
+                syncStatus.connected
+                  ? `Sinkronisasi otomatis lintas perangkat aktif (${syncStatus.mode === 'sse' ? 'Real-Time Stream' : 'Live Sync'})`
+                  : 'Menghubungkan sinkronisasi otomatis...'
+              }
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  syncStatus.connected ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{syncStatus.connected ? 'Sinkron Otomatis' : 'Menghubungkan...'}</span>
+            </div>
+
             <div className="hidden items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-1.5 sm:flex">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
                 AD
@@ -1927,7 +2001,7 @@ export default function AdminDashboard({
                   </button>
                   <button
                     type="button"
-                    onClick={loadAdminOverview}
+                    onClick={() => void loadAdminOverview()}
                     title="Segarkan data terbaru"
                     className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur-xs transition-colors hover:bg-white/20"
                   >
@@ -2200,7 +2274,7 @@ export default function AdminDashboard({
                   </button>
                 )}
                 <button
-                  onClick={loadAdminOverview}
+                  onClick={() => void loadAdminOverview()}
                   disabled={loadingData}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >

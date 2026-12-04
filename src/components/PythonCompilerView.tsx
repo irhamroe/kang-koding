@@ -29,6 +29,7 @@ import {
   type BrowserPythonController,
   type BrowserUiOptions,
 } from '../utils/browserPython';
+import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import CodeEditor from './CodeEditor';
 import UiPreviewPanel from './UiPreviewPanel';
 
@@ -759,12 +760,6 @@ export default function PythonCompilerView({
 
     void refreshSubmissionStatus();
 
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void refreshSubmissionStatus();
-      }
-    }, 8000);
-
     const handleFocusSync = () => {
       if (document.visibilityState === 'visible') {
         void refreshSubmissionStatus();
@@ -774,11 +769,18 @@ export default function PythonCompilerView({
     document.addEventListener('visibilitychange', handleFocusSync);
 
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener('focus', handleFocusSync);
       document.removeEventListener('visibilitychange', handleFocusSync);
     };
   }, [authSession?.nis, authSession?.role, refreshSubmissionStatus]);
+
+  useRealtimeSync(
+    ['submissions', 'config'],
+    () => {
+      void refreshSubmissionStatus();
+    },
+    authSession?.role === 'student' && Boolean(authSession?.nis?.trim()),
+  );
 
   const handleOpenSubmitModal = async () => {
     setSubmitFeedback(null);
@@ -871,6 +873,7 @@ export default function PythonCompilerView({
         type: 'success',
         text: 'Jawaban berhasil dikirim ke guru untuk diperiksa! (Pengiriman hanya dapat dilakukan 1 kali)',
       });
+      triggerCrossTabSyncNotice();
     } catch {
       setSubmitFeedback({
         type: 'error',

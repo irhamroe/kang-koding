@@ -40,9 +40,11 @@ import type {
   StudentRecord,
 } from './types.ts';
 
-const DATA_DIR = process.env.VERCEL
-  ? path.join(os.tmpdir(), 'kangkoding-data')
-  : path.resolve(process.cwd(), 'data');
+const DATA_DIR =
+  process.env.KANGKODING_DATA_DIR?.trim() ||
+  (process.env.VERCEL
+    ? path.join(os.tmpdir(), 'kangkoding-data')
+    : path.resolve(process.cwd(), 'data'));
 const DATA_FILE = path.join(DATA_DIR, 'kodesma-store.json');
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
@@ -257,6 +259,98 @@ function ensureStoreLoaded(): StoreData {
   return cache;
 }
 
+export interface SyncVersions {
+  config: string;
+  students: string;
+  submissions: string;
+  logs: string;
+  updatedAt: string;
+}
+
+type StoreChangeListener = (versions: SyncVersions) => void;
+const storeListeners = new Set<StoreChangeListener>();
+let lastStoreUpdatedAt = new Date().toISOString();
+
+function fnv1aHash(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function computeSyncVersions(data: StoreData, updatedAt = lastStoreUpdatedAt): SyncVersions {
+  return {
+    config: fnv1aHash(
+      JSON.stringify({
+        examSettings: data.examSettings,
+        examPackages: data.examPackages,
+        learningModules: data.learningModules,
+      }),
+    ),
+    students: fnv1aHash(
+      JSON.stringify(
+        data.students.map((s) => [
+          s.nis,
+          s.nama,
+          s.kelas,
+          s.bahasa,
+          s.nilai,
+          s.status,
+          s.pelanggaran,
+          s.paketUjian,
+          s.waktuSelesai,
+          s.completedModules,
+          s.moduleGrades,
+        ]),
+      ),
+    ),
+    submissions: fnv1aHash(
+      JSON.stringify(
+        data.submissions.map((sub) => [
+          sub.id,
+          sub.nis,
+          sub.judul,
+          sub.submittedAt,
+          sub.nilaiGuru,
+          sub.catatanGuru,
+          sub.gradedAt,
+          sub.status,
+        ]),
+      ),
+    ),
+    logs: fnv1aHash(
+      `${data.logs.length}:${data.logs[0]?.id ?? ''}:${data.logs[0]?.timestamp ?? ''}`,
+    ),
+    updatedAt,
+  };
+}
+
+export function getSyncVersions(): SyncVersions {
+  return computeSyncVersions(ensureStoreLoaded());
+}
+
+export function subscribeStoreChanges(listener: StoreChangeListener): () => void {
+  storeListeners.add(listener);
+  return () => {
+    storeListeners.delete(listener);
+  };
+}
+
+function notifyStoreListeners(data: StoreData): void {
+  lastStoreUpdatedAt = new Date().toISOString();
+  if (storeListeners.size === 0) return;
+  const versions = computeSyncVersions(data, lastStoreUpdatedAt);
+  for (const listener of storeListeners) {
+    try {
+      listener(versions);
+    } catch {
+      // Ignore individual subscriber delivery errors
+    }
+  }
+}
+
 function persistStore(data: StoreData): void {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -266,6 +360,7 @@ function persistStore(data: StoreData): void {
   } catch (err) {
     console.error('Failed to persist store:', err);
   }
+  notifyStoreListeners(data);
 }
 
 let activeInitPromise: Promise<{

@@ -38,6 +38,7 @@ import {
   getAuthStatus,
   getExamSettings,
   getStoreInfo,
+  getSyncVersions,
   gradeSubmission,
   initStore,
   issueStudentToken,
@@ -55,6 +56,7 @@ import {
   resetStudentModules,
   resetAllStudentExamSessions,
   setupInitialTeacherPasscode,
+  subscribeStoreChanges,
   updateExamSettings,
   updateStudentExamResult,
   upsertExamPackage,
@@ -137,7 +139,11 @@ export async function createApiApp(): Promise<express.Express> {
   // In serverless environments (Vercel), sync latest DB state & flush writes before response ends
   if (process.env.VERCEL) {
     app.use(async (req, res, next) => {
-      if (req.path.startsWith('/api/') && !req.path.startsWith('/api/compile/')) {
+      if (
+        req.path.startsWith('/api/') &&
+        !req.path.startsWith('/api/compile/') &&
+        req.path !== '/api/sync/stream'
+      ) {
         await initStore(true);
       }
       const origJson = res.json.bind(res);
@@ -155,8 +161,53 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({ ok: true, database: getStoreInfo(), serverless: Boolean(process.env.VERCEL) });
   });
 
+  // --- Cross-Device Real-Time Sync Endpoints ---
+  app.get('/api/sync/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({
+      realtimeMode: process.env.VERCEL ? 'poll' : 'sse',
+      ...getSyncVersions(),
+    });
+  });
+
+  app.get('/api/sync/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, payload: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    if (process.env.VERCEL) {
+      sendEvent('mode', { realtimeMode: 'poll', ...getSyncVersions() });
+      res.end();
+      return;
+    }
+
+    sendEvent('sync', { realtimeMode: 'sse', ...getSyncVersions() });
+
+    const unsubscribe = subscribeStoreChanges((versions) => {
+      sendEvent('sync', { realtimeMode: 'sse', ...versions });
+    });
+
+    const keepAlive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 20_000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribe();
+    });
+  });
+
   // --- Public App Config & Library Catalog ---
   app.get('/api/public/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     res.json({
       examSettings: getExamSettings(),
       learningModules: listLearningModules(),
@@ -565,6 +616,8 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- Protected Admin Overview & Management Endpoints ---
   app.get('/api/admin/overview', requireTeacherAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     res.json({
       students: listStudents(),
       logs: listActivityLogs(),
@@ -582,11 +635,12 @@ export async function createApiApp(): Promise<express.Express> {
     res.setHeader('Pragma', 'no-cache');
     const nis = typeof req.query?.nis === 'string' ? req.query.nis.trim() : '';
     if (!nis) {
-      res.json({ completedModules: [] });
+      res.json({ found: false, completedModules: [] });
       return;
     }
     const student = findStudentByNis(nis);
     res.json({
+      found: Boolean(student),
       completedModules: Array.isArray(student?.completedModules)
         ? student.completedModules
         : [],
