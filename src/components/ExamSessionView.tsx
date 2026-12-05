@@ -428,19 +428,38 @@ export default function ExamSessionView({
       return;
     }
 
-    if (verifiedInfo?.status === 'Dihentikan (Pelanggaran)') {
+    let latestStatus = verifiedInfo?.status;
+    if (latestStatus === 'Dihentikan (Pelanggaran)' || latestStatus === 'Selesai') {
+      try {
+        const resp = await fetch('/api/exam/verify-student', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nis: finalNis }),
+        });
+        if (resp.ok) {
+          const fresh = await resp.json();
+          latestStatus = fresh.status;
+          setVerifiedInfo((prev) => (prev ? { ...prev, status: fresh.status } : fresh));
+        }
+      } catch {
+        // Keep cached status when offline
+      }
+    }
+
+    if (latestStatus === 'Dihentikan (Pelanggaran)') {
       setVerifyError(
         'Sesi ujian siswa ini sedang dikunci akibat pelanggaran sebelumnya. Minta admin membuka kunci di Halaman Admin.',
       );
       return;
     }
 
-    if (verifiedInfo?.status === 'Selesai') {
+    if (latestStatus === 'Selesai') {
       setVerifyError(
         'Anda sudah menyelesaikan ujian ini. Hubungi admin apabila perlu mengulang sesi ujian.',
       );
       return;
     }
+    setVerifyError('');
 
     if (autoFullscreen) {
       await onRequestFullscreen();

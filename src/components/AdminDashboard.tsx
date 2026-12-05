@@ -57,6 +57,7 @@ import {
   type BrowserUiOptions,
 } from '../utils/browserPython';
 import {
+  triggerCrossTabSyncNotice,
   useRealtimeSync,
   useRealtimeSyncStatus,
 } from '../utils/realtimeSync';
@@ -1325,16 +1326,75 @@ export default function AdminDashboard({
     }
   };
 
-  const handleUnlockExam = async (nis: string) => {
-    if (!token) return;
-    const resp = await fetch(`/api/students/${encodeURIComponent(nis)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...authHeaders },
-      body: JSON.stringify({ status: 'Belum Ujian', pelanggaran: 0 }),
-    });
-    if (resp.ok) {
-      setBanner({ type: 'success', text: `Kunci ujian siswa NIS ${nis} berhasil dibuka kembali.` });
-      loadAdminOverview();
+  const [unlockingNis, setUnlockingNis] = useState<string | null>(null);
+  const [unlockingAllLocked, setUnlockingAllLocked] = useState<boolean>(false);
+
+  const handleUnlockExam = async (nis: string, nama?: string) => {
+    if (!token || unlockingNis) return;
+    setUnlockingNis(nis);
+    try {
+      const resp = await fetch(`/api/students/${encodeURIComponent(nis)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ status: 'Belum Ujian', pelanggaran: 0 }),
+      });
+      if (resp.ok) {
+        setBanner({
+          type: 'success',
+          text: `Kunci ujian ${nama ? `${nama} (NIS ${nis})` : `siswa NIS ${nis}`} berhasil dibuka kembali.`,
+        });
+        triggerCrossTabSyncNotice();
+        await loadAdminOverview();
+      } else {
+        const data = await resp.json().catch(() => ({}));
+        setBanner({
+          type: 'error',
+          text: data.error || `Gagal membuka kunci ujian siswa NIS ${nis}.`,
+        });
+      }
+    } catch {
+      setBanner({
+        type: 'error',
+        text: 'Gagal terhubung ke server saat membuka kunci ujian.',
+      });
+    } finally {
+      setUnlockingNis(null);
+    }
+  };
+
+  const handleUnlockAllLockedExams = async () => {
+    if (!token || unlockingAllLocked) return;
+    const locked = students.filter((s) => s.status === 'Dihentikan (Pelanggaran)');
+    if (locked.length === 0) return;
+    setUnlockingAllLocked(true);
+    let successCount = 0;
+    try {
+      for (const s of locked) {
+        const resp = await fetch(`/api/students/${encodeURIComponent(s.nis)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ status: 'Belum Ujian', pelanggaran: 0 }),
+        });
+        if (resp.ok) successCount += 1;
+      }
+      setBanner({
+        type: successCount > 0 ? 'success' : 'error',
+        text:
+          successCount > 0
+            ? `Kunci ujian untuk ${successCount} siswa berhasil dibuka kembali.`
+            : 'Gagal membuka kunci ujian siswa.',
+      });
+      if (successCount > 0) {
+        triggerCrossTabSyncNotice();
+        await loadAdminOverview();
+      }
+    } catch {
+      setBanner({
+        type: 'error',
+        text: 'Terjadi kesalahan saat membuka kunci semua sesi ujian.',
+      });
+    } finally {
+      setUnlockingAllLocked(false);
     }
   };
 
@@ -1784,7 +1844,11 @@ export default function AdminDashboard({
         )
       : 0;
   const passedKkmCount = gradedStudents.filter((s) => (s.nilai ?? 0) >= settings.kkm).length;
-  const terminatedCount = students.filter((s) => s.status === 'Dihentikan (Pelanggaran)').length;
+  const lockedStudents = useMemo(
+    () => students.filter((s) => s.status === 'Dihentikan (Pelanggaran)'),
+    [students],
+  );
+  const terminatedCount = lockedStudents.length;
   const activeExamCount = examPackages.filter((p) => p.active !== false).length;
 
   const classSummary = classes.map((kelas) => {
@@ -2398,6 +2462,70 @@ export default function AdminDashboard({
                 </button>
               </div>
             </div>
+
+            {/* Locked Exam Sessions Alert & Quick Unlock */}
+            {lockedStudents.length > 0 && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 px-5 py-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <div>
+                      <h3 className="text-sm font-bold text-amber-950">
+                        Sesi Ujian Terkunci Akibat Pelanggaran ({lockedStudents.length} Siswa)
+                      </h3>
+                      <p className="text-xs text-amber-900/80">
+                        Klik tombol <strong>Buka Kunci</strong> agar siswa dapat mengikuti ujian kembali.
+                      </p>
+                    </div>
+                  </div>
+                  {lockedStudents.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={unlockingAllLocked}
+                      onClick={() => void handleUnlockAllLockedExams()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {unlockingAllLocked
+                          ? 'Membuka Semua...'
+                          : `Buka Kunci Semua (${lockedStudents.length})`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+                <div className="divide-y divide-amber-200/70">
+                  {lockedStudents.map((s) => (
+                    <div
+                      key={s.nis}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {s.nama}{' '}
+                          <span className="font-mono font-normal text-slate-600">
+                            ({s.nis} · {s.kelas})
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-amber-900/80">
+                          Status: <strong className="text-red-700">{s.status}</strong> · Total
+                          pelanggaran: {s.pelanggaran}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={unlockingNis === s.nis || unlockingAllLocked}
+                        onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-xs transition-colors hover:bg-amber-100 disabled:opacity-50"
+                      >
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{unlockingNis === s.nis ? 'Membuka...' : 'Buka Kunci'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Class Performance Table */}
             <div className="rounded-xl border border-slate-200 bg-white">
@@ -4272,6 +4400,48 @@ export default function AdminDashboard({
             </div>
 
             {/* Filters */}
+            {lockedStudents.length > 0 && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-amber-950">
+                    Siswa Terkunci Saat Ini ({lockedStudents.length}):
+                  </p>
+                  {lockedStudents.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={unlockingAllLocked}
+                      onClick={() => void handleUnlockAllLockedExams()}
+                      className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      <Unlock className="h-3 w-3" aria-hidden="true" />
+                      <span>Buka Kunci Semua</span>
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {lockedStudents.map((s) => (
+                    <div
+                      key={s.nis}
+                      className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-semibold text-slate-900">
+                        {s.nama} ({s.kelas})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={unlockingNis === s.nis || unlockingAllLocked}
+                        onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                        className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        <Unlock className="h-3 w-3" aria-hidden="true" />
+                        <span>{unlockingNis === s.nis ? '...' : 'Buka Kunci'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="relative">
@@ -4420,18 +4590,33 @@ export default function AdminDashboard({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {s.kodeTerakhir ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenInspectStudentExam(s)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                              <Code2 className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                              <span>Lihat Kode &amp; AI</span>
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400">Belum ada</span>
-                          )}
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {s.status === 'Dihentikan (Pelanggaran)' && (
+                              <button
+                                type="button"
+                                disabled={unlockingNis === s.nis || unlockingAllLocked}
+                                onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                <Unlock className="h-3 w-3" aria-hidden="true" />
+                                <span>{unlockingNis === s.nis ? 'Membuka...' : 'Buka Kunci'}</span>
+                              </button>
+                            )}
+                            {s.kodeTerakhir ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenInspectStudentExam(s)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                <Code2 className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                                <span>Lihat Kode &amp; AI</span>
+                              </button>
+                            ) : (
+                              s.status !== 'Dihentikan (Pelanggaran)' && (
+                                <span className="text-xs text-slate-400">Belum ada</span>
+                              )
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -4789,11 +4974,12 @@ export default function AdminDashboard({
                               {s.status === 'Dihentikan (Pelanggaran)' && (
                                 <button
                                   type="button"
-                                  onClick={() => handleUnlockExam(s.nis)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                                  disabled={unlockingNis === s.nis || unlockingAllLocked}
+                                  onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                                 >
                                   <Unlock className="h-3 w-3" aria-hidden="true" />
-                                  <span>Buka Kunci</span>
+                                  <span>{unlockingNis === s.nis ? 'Membuka...' : 'Buka Kunci'}</span>
                                 </button>
                               )}
                               <button
@@ -4885,6 +5071,48 @@ export default function AdminDashboard({
                 </button>
               </div>
             </div>
+
+            {lockedStudents.length > 0 && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70 px-5 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-amber-950">
+                    Siswa Terkunci Saat Ini ({lockedStudents.length}):
+                  </p>
+                  {lockedStudents.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={unlockingAllLocked}
+                      onClick={() => void handleUnlockAllLockedExams()}
+                      className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      <Unlock className="h-3 w-3" aria-hidden="true" />
+                      <span>Buka Kunci Semua</span>
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {lockedStudents.map((s) => (
+                    <div
+                      key={s.nis}
+                      className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-semibold text-slate-900">
+                        {s.nama} ({s.kelas})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={unlockingNis === s.nis || unlockingAllLocked}
+                        onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                        className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        <Unlock className="h-3 w-3" aria-hidden="true" />
+                        <span>{unlockingNis === s.nis ? '...' : 'Buka Kunci'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="relative">
