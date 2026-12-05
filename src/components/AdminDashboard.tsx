@@ -3244,51 +3244,71 @@ export default function AdminDashboard({
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Deskripsi Singkat</label>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-semibold text-slate-700">Deskripsi Singkat</label>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {moduleDraft.description.length.toLocaleString('id-ID')} karakter
+                      </span>
+                    </div>
                     <textarea
-                      rows={2}
+                      rows={4}
                       required
                       value={moduleDraft.description}
                       onChange={(e) => setModuleDraft({ ...moduleDraft, description: e.target.value })}
-                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">Tujuan / Tugas Latihan</label>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-semibold text-slate-700">Tujuan / Tugas Latihan</label>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {moduleDraft.objective.length.toLocaleString('id-ID')} karakter
+                      </span>
+                    </div>
                     <textarea
-                      rows={2}
+                      rows={4}
                       value={moduleDraft.objective}
                       onChange={(e) => setModuleDraft({ ...moduleDraft, objective: e.target.value })}
-                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Penjelasan Materi Pembelajaran (Mendukung blok ```python ... ```)
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Penjelasan Materi Pembelajaran (Mendukung blok ```python ... ```)
+                    </label>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {(moduleDraft.material ?? '').length.toLocaleString('id-ID')} karakter
+                    </span>
+                  </div>
                   <textarea
-                    rows={4}
+                    rows={10}
                     value={moduleDraft.material ?? ''}
                     onChange={(e) => setModuleDraft({ ...moduleDraft, material: e.target.value })}
                     placeholder="Tuliskan penjelasan konsep Python dan contoh kode agar siswa memahami materi sebelum mengerjakan tugas..."
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Petunjuk Belajar (satu per baris)
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Petunjuk Belajar (satu per baris)
+                      </label>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {moduleDraft.hints.join('\n').length.toLocaleString('id-ID')} karakter
+                      </span>
+                    </div>
                     <textarea
-                      rows={2}
+                      rows={4}
                       value={moduleDraft.hints.join('\n')}
                       onChange={(e) =>
                         setModuleDraft({ ...moduleDraft, hints: e.target.value.split('\n') })
                       }
-                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
                     />
                   </div>
                   <div>

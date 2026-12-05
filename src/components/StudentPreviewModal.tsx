@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -17,7 +18,8 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import type { ExamPackage, Language, LearningModule } from '../types';
+import type { ExamPackage, Language, LearningModule, RunResult } from '../types';
+import { startBrowserPythonInteractive } from '../utils/browserPython';
 
 export type StudentPreviewTarget =
   | { kind: 'module'; module: Omit<LearningModule, 'id'> & { id?: string } }
@@ -70,6 +72,10 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
   const [lang, setLang] = useState<Language>('python');
   const [showHints, setShowHints] = useState(true);
   const [codeOverride, setCodeOverride] = useState<string | null>(null);
+  const [runningPreview, setRunningPreview] = useState(false);
+  const [previewOutput, setPreviewOutput] = useState<string>('');
+  const [previewError, setPreviewError] = useState<string>('');
+  const [previewTestResults, setPreviewTestResults] = useState<RunResult['testResults']>(undefined);
 
   if (!target) return null;
 
@@ -80,10 +86,113 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
         ? target.exam.starterCode[lang] || ''
         : '# Tulis jawaban Python di sini\n';
   const displayedCode = codeOverride !== null ? codeOverride : starterCode;
+  const activeSampleInput =
+    target.kind === 'module'
+      ? target.module.sampleInput || ''
+      : target.kind === 'exam'
+        ? target.exam.sampleInput || ''
+        : '';
+  const activeTestCases =
+    target.kind === 'module'
+      ? target.module.testCases
+      : target.kind === 'exam'
+        ? target.exam.testCases
+        : [];
 
   const handleSwitchLang = (nextLang: Language) => {
     setLang(nextLang);
     setCodeOverride(null);
+    setPreviewOutput('');
+    setPreviewError('');
+    setPreviewTestResults(undefined);
+  };
+
+  const runInBrowserFallback = (source: string, stdinText: string): Promise<{ stdout: string; stderr: string }> =>
+    new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      const lines = stdinText.replace(/\r\n/g, '\n').split('\n');
+      let lineIdx = 0;
+      const ctrl = startBrowserPythonInteractive(source, {
+        onStatus: () => {},
+        onStdout: (t) => {
+          stdout += t;
+        },
+        onStderr: (t) => {
+          stderr += t;
+        },
+        onInputRequest: () => {
+          const val = lineIdx < lines.length ? lines[lineIdx++] : '';
+          ctrl.submitInput(val);
+        },
+        onDone: () => resolve({ stdout, stderr }),
+      });
+    });
+
+  const handleRunPreviewCode = async (withTests: boolean) => {
+    if (runningPreview) return;
+    setRunningPreview(true);
+    setPreviewOutput('');
+    setPreviewError('');
+    setPreviewTestResults(undefined);
+    try {
+      const resp = await fetch('/api/compile/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: lang,
+          code: displayedCode,
+          stdin: activeSampleInput,
+          testCases: withTests ? activeTestCases : undefined,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as RunResult & {
+        fallbackBrowserPython?: boolean;
+      };
+
+      if (data.fallbackBrowserPython && lang === 'python') {
+        if (withTests && activeTestCases.length > 0) {
+          const results = [];
+          for (const tc of activeTestCases) {
+            const single = await runInBrowserFallback(displayedCode, tc.input);
+            const actual = single.stdout.trim();
+            const expected = tc.expectedOutput.trim();
+            results.push({
+              id: tc.id,
+              label: tc.label,
+              passed: !single.stderr && actual === expected,
+              input: tc.input,
+              expectedOutput: tc.expectedOutput,
+              actualOutput: actual || single.stderr || '(tidak ada output)',
+              error: single.stderr || undefined,
+            });
+          }
+          setPreviewTestResults(results);
+        } else {
+          const single = await runInBrowserFallback(displayedCode, activeSampleInput);
+          setPreviewOutput(single.stdout);
+          setPreviewError(single.stderr);
+        }
+        return;
+      }
+
+      if (withTests && Array.isArray(data.testResults)) {
+        setPreviewTestResults(data.testResults);
+      } else {
+        setPreviewOutput(data.stdout || '');
+        setPreviewError(data.compileError || data.stderr || '');
+      }
+    } catch {
+      if (lang === 'python') {
+        const single = await runInBrowserFallback(displayedCode, activeSampleInput);
+        setPreviewOutput(single.stdout);
+        setPreviewError(single.stderr);
+      } else {
+        setPreviewError('Gagal menghubungi server untuk menjalankan kode.');
+      }
+    } finally {
+      setRunningPreview(false);
+    }
   };
 
   const modeLabel =
@@ -337,19 +446,38 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                           </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setCodeOverride(null)}
+                          onClick={() => {
+                            setCodeOverride(null);
+                            setPreviewOutput('');
+                            setPreviewError('');
+                            setPreviewTestResults(undefined);
+                          }}
                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-700 px-2.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
                         >
                           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Reset</span>
                         </button>
-                        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 text-xs font-semibold text-white">
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        <button
+                          type="button"
+                          disabled={runningPreview}
+                          onClick={() => void handleRunPreviewCode(false)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-60"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                          <span>{runningPreview ? 'Menjalankan...' : 'Jalankan'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={runningPreview}
+                          onClick={() => void handleRunPreviewCode(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Uji &amp; Selesaikan</span>
-                        </span>
+                        </button>
                       </div>
                     </div>
                     <textarea
@@ -365,12 +493,47 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                     <div className="flex items-center gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
                       <Terminal className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                       <span className="text-xs font-semibold text-slate-200">
-                        Terminal Output &amp; Hasil Kasus Uji (Simulasi)
+                        Terminal Output &amp; Hasil Kasus Uji
                       </span>
                     </div>
-                    <div className="p-4 font-mono text-xs text-slate-400">
-                      Saat siswa menekan <strong>Uji &amp; Selesaikan</strong>, kode akan dijalankan terhadap{' '}
-                      {target.module.testCases.length} kasus uji otomatis. Jika semua lulus, modul berikutnya terbuka otomatis.
+                    <div className="p-4 font-mono text-xs space-y-2">
+                      {previewError && (
+                        <pre className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
+                          {previewError}
+                        </pre>
+                      )}
+                      {previewOutput && (
+                        <pre className="rounded-lg border border-slate-700 bg-slate-900/80 p-3 text-emerald-200 whitespace-pre-wrap">
+                          {previewOutput}
+                        </pre>
+                      )}
+                      {previewTestResults && previewTestResults.length > 0 && (
+                        <div className="space-y-1.5">
+                          {previewTestResults.map((tr) => (
+                            <div
+                              key={tr.id}
+                              className={`rounded-lg border p-2.5 ${
+                                tr.passed
+                                  ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                                  : 'border-rose-500/40 bg-rose-950/30 text-rose-200'
+                              }`}
+                            >
+                              <div className="font-bold">
+                                {tr.passed ? '✓ LULUS' : '✗ GAGAL'} — {tr.label}
+                              </div>
+                              <div className="mt-1 text-[11px] text-slate-300">
+                                Output: {tr.actualOutput} | Harapan: {tr.expectedOutput}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {!previewError && !previewOutput && !previewTestResults && (
+                        <p className="text-slate-400">
+                          Klik <strong>Jalankan</strong> untuk mengecek output dengan contoh input, atau klik{' '}
+                          <strong>Uji &amp; Selesaikan</strong> untuk menguji seluruh {target.module.testCases.length} kasus uji modul.
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -529,23 +692,68 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600/90 px-3 text-xs font-semibold text-white">
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Jalankan</span>
-                        </span>
-                        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 text-xs font-semibold text-white">
+                        <button
+                          type="button"
+                          disabled={runningPreview}
+                          onClick={() => void handleRunPreviewCode(false)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-60"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                          <span>{runningPreview ? 'Menjalankan...' : 'Jalankan'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={runningPreview}
+                          onClick={() => void handleRunPreviewCode(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
                           <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Kumpulkan Ujian</span>
-                        </span>
+                          <span>Uji Kasus</span>
+                        </button>
                       </div>
                     </div>
                     <textarea
-                      rows={16}
+                      rows={14}
                       value={displayedCode}
                       onChange={(e) => setCodeOverride(e.target.value)}
                       spellCheck={false}
                       className="w-full resize-y bg-[#070B15] p-4 font-mono text-xs leading-relaxed text-sky-100 focus:outline-none"
                     />
+                    {(previewError || previewOutput || (previewTestResults && previewTestResults.length > 0)) && (
+                      <div className="border-t border-slate-800 bg-[#0B1120] p-4 font-mono text-xs space-y-2">
+                        {previewError && (
+                          <pre className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
+                            {previewError}
+                          </pre>
+                        )}
+                        {previewOutput && (
+                          <pre className="rounded-lg border border-slate-700 bg-slate-900/80 p-3 text-emerald-200 whitespace-pre-wrap">
+                            {previewOutput}
+                          </pre>
+                        )}
+                        {previewTestResults && previewTestResults.length > 0 && (
+                          <div className="space-y-1.5">
+                            {previewTestResults.map((tr) => (
+                              <div
+                                key={tr.id}
+                                className={`rounded-lg border p-2.5 ${
+                                  tr.passed
+                                    ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                                    : 'border-rose-500/40 bg-rose-950/30 text-rose-200'
+                                }`}
+                              >
+                                <div className="font-bold">
+                                  {tr.passed ? '✓ LULUS' : '✗ GAGAL'} — {tr.label}
+                                </div>
+                                <div className="mt-1 text-[11px] text-slate-300">
+                                  Output: {tr.actualOutput} | Harapan: {tr.expectedOutput}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

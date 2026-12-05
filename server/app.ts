@@ -1217,8 +1217,8 @@ export async function createApiApp(): Promise<express.Express> {
       grade: grade.slice(0, 32),
       durationMinutes,
       active: req.body?.active !== false,
-      description: description.slice(0, 1000),
-      instructions: sanitizeStringArray(req.body?.instructions),
+      description: description.slice(0, 20000),
+      instructions: sanitizeStringArray(req.body?.instructions, 100, 2000),
       sampleInput: typeof req.body?.sampleInput === 'string' ? req.body.sampleInput : '',
       sampleOutput: typeof req.body?.sampleOutput === 'string' ? req.body.sampleOutput : '',
       starterCode: {
@@ -1274,11 +1274,11 @@ export async function createApiApp(): Promise<express.Express> {
       active: typeof req.body?.active === 'boolean' ? req.body.active : existing.active,
       description:
         typeof req.body?.description === 'string'
-          ? req.body.description.trim().slice(0, 1000)
+          ? req.body.description.trim().slice(0, 20000)
           : existing.description,
       instructions:
         req.body?.instructions !== undefined
-          ? sanitizeStringArray(req.body.instructions)
+          ? sanitizeStringArray(req.body.instructions, 100, 2000)
           : existing.instructions,
       sampleInput:
         typeof req.body?.sampleInput === 'string' ? req.body.sampleInput : existing.sampleInput,
@@ -1342,16 +1342,16 @@ export async function createApiApp(): Promise<express.Express> {
         typeof req.body?.duration === 'string' && req.body.duration.trim()
           ? req.body.duration.trim().slice(0, 30)
           : '20 menit',
-      description: description.slice(0, 600),
+      description: description.slice(0, 20000),
       material:
         typeof req.body?.material === 'string' && req.body.material.trim()
-          ? req.body.material.trim().slice(0, 6000)
+          ? req.body.material.trim().slice(0, 100000)
           : undefined,
       objective:
         typeof req.body?.objective === 'string' && req.body.objective.trim()
-          ? req.body.objective.trim().slice(0, 600)
-          : description.slice(0, 600),
-      hints: sanitizeStringArray(req.body?.hints),
+          ? req.body.objective.trim().slice(0, 20000)
+          : description.slice(0, 20000),
+      hints: sanitizeStringArray(req.body?.hints, 100, 2000),
       sampleInput: typeof req.body?.sampleInput === 'string' ? req.body.sampleInput : '',
       starterCode: {
         python:
@@ -1407,17 +1407,17 @@ export async function createApiApp(): Promise<express.Express> {
           : existing.duration,
       description:
         typeof req.body?.description === 'string'
-          ? req.body.description.trim().slice(0, 600)
+          ? req.body.description.trim().slice(0, 20000)
           : existing.description,
       material:
         typeof req.body?.material === 'string'
-          ? req.body.material.trim().slice(0, 6000)
+          ? req.body.material.trim().slice(0, 100000)
           : existing.material,
       objective:
         typeof req.body?.objective === 'string'
-          ? req.body.objective.trim().slice(0, 600)
+          ? req.body.objective.trim().slice(0, 20000)
           : existing.objective,
-      hints: req.body?.hints !== undefined ? sanitizeStringArray(req.body.hints) : existing.hints,
+      hints: req.body?.hints !== undefined ? sanitizeStringArray(req.body.hints, 100, 2000) : existing.hints,
       sampleInput:
         typeof req.body?.sampleInput === 'string' ? req.body.sampleInput : existing.sampleInput,
       starterCode: {
