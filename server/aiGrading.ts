@@ -60,7 +60,8 @@ export interface AiGradeInput {
   apiKeyOverride?: string;
 }
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
 
 export function resolveAiModel(): string {
   const fromEnv = process.env.GEMINI_MODEL?.trim();
@@ -461,40 +462,52 @@ export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResul
     );
   }
 
-  const model = resolveAiModel();
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model,
-      contents: buildPrompt(input, executedTests),
-      config: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-      },
-    });
+  const candidateModels = Array.from(new Set([resolveAiModel(), ...FALLBACK_MODELS]));
+  let lastError: unknown = null;
 
-    const text = response.text;
-    if (!text || !text.trim()) {
-      throw new Error('Model AI tidak mengembalikan hasil.');
+  const ai = new GoogleGenAI({ apiKey });
+  for (const model of candidateModels) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: buildPrompt(input, executedTests),
+        config: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      });
+
+      const text = response.text;
+      if (!text || !text.trim()) {
+        throw new Error('Model AI tidak mengembalikan hasil.');
+      }
+
+      const parsed = extractJson(text) as Record<string, unknown>;
+      const score = clampScore(typeof parsed.score === 'number' ? parsed.score : Number(parsed.score));
+      const summary =
+        typeof parsed.summary === 'string' && parsed.summary.trim()
+          ? parsed.summary.trim().slice(0, 1200)
+          : 'Tidak ada ringkasan dari AI.';
+      const strengths = normalizeStringList(parsed.strengths);
+      const improvements = normalizeStringList(parsed.improvements);
+      const criteria = normalizeCriteria(parsed.criteria);
+
+      return { score, summary, strengths, improvements, criteria, model, mode: 'gemini' };
+    } catch (err) {
+      lastError = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isModelUnavailable =
+        errMsg.includes('404') || errMsg.includes('NOT_FOUND') || errMsg.includes('no longer available');
+      if (!isModelUnavailable) {
+        break;
+      }
     }
-
-    const parsed = extractJson(text) as Record<string, unknown>;
-    const score = clampScore(typeof parsed.score === 'number' ? parsed.score : Number(parsed.score));
-    const summary =
-      typeof parsed.summary === 'string' && parsed.summary.trim()
-        ? parsed.summary.trim().slice(0, 1200)
-        : 'Tidak ada ringkasan dari AI.';
-    const strengths = normalizeStringList(parsed.strengths);
-    const improvements = normalizeStringList(parsed.improvements);
-    const criteria = normalizeCriteria(parsed.criteria);
-
-    return { score, summary, strengths, improvements, criteria, model, mode: 'gemini' };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return buildLocalFallbackEvaluation(
-      input,
-      executedTests,
-      `Gemini AI sedang tidak dapat dijangkau (${msg.slice(0, 120)}) — menampilkan rekomendasi evaluator rubrik & kasus uji otomatis.`,
-    );
   }
+
+  const msg = lastError instanceof Error ? lastError.message : String(lastError);
+  return buildLocalFallbackEvaluation(
+    input,
+    executedTests,
+    `Gemini AI sedang tidak dapat dijangkau (${msg.slice(0, 120)}) — menampilkan rekomendasi evaluator rubrik & kasus uji otomatis.`,
+  );
 }

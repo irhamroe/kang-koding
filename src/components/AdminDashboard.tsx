@@ -260,7 +260,7 @@ export default function AdminDashboard({
     configured: boolean;
     source: 'env' | 'settings' | 'none';
     model: string;
-  }>({ configured: false, source: 'none', model: 'gemini-2.5-flash' });
+  }>({ configured: false, source: 'none', model: 'gemini-3.5-flash-lite' });
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
   const [savingAiKey, setSavingAiKey] = useState(false);
 
@@ -5112,7 +5112,7 @@ export default function AdminDashboard({
                     type="password"
                     value={geminiApiKeyInput}
                     onChange={(e) => setGeminiApiKeyInput(e.target.value)}
-                    placeholder="Tempel GEMINI_API_KEY (AIza...)"
+                    placeholder="Tempel GEMINI_API_KEY (AIza... atau AQ....)"
                     className="h-10 min-w-[240px] flex-1 rounded-lg border border-slate-300 px-3 font-mono text-xs"
                   />
                   <button
