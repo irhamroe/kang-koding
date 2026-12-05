@@ -1312,10 +1312,15 @@ export async function createApiApp(): Promise<express.Express> {
 
   app.post('/api/admin/modules', requireTeacherAuth, (req, res) => {
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-    const description =
+    const objectiveRaw =
+      typeof req.body?.objective === 'string' ? req.body.objective.trim() : '';
+    const materialRaw =
+      typeof req.body?.material === 'string' ? req.body.material.trim() : '';
+    const descriptionRaw =
       typeof req.body?.description === 'string' ? req.body.description.trim() : '';
-    if (!title || !description) {
-      res.status(400).json({ error: 'Judul modul dan deskripsi wajib diisi.' });
+    const description = descriptionRaw || objectiveRaw || materialRaw || title;
+    if (!title) {
+      res.status(400).json({ error: 'Judul modul wajib diisi.' });
       return;
     }
 

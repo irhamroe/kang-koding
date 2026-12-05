@@ -3242,38 +3242,6 @@ export default function AdminDashboard({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-slate-700">Deskripsi Singkat</label>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {moduleDraft.description.length.toLocaleString('id-ID')} karakter
-                      </span>
-                    </div>
-                    <textarea
-                      rows={4}
-                      required
-                      value={moduleDraft.description}
-                      onChange={(e) => setModuleDraft({ ...moduleDraft, description: e.target.value })}
-                      className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-slate-700">Tujuan / Tugas Latihan</label>
-                      <span className="font-mono text-[10px] text-slate-400">
-                        {moduleDraft.objective.length.toLocaleString('id-ID')} karakter
-                      </span>
-                    </div>
-                    <textarea
-                      rows={4}
-                      value={moduleDraft.objective}
-                      onChange={(e) => setModuleDraft({ ...moduleDraft, objective: e.target.value })}
-                      className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
-                    />
-                  </div>
-                </div>
-
                 <div>
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-semibold text-slate-700">
@@ -3320,6 +3288,29 @@ export default function AdminDashboard({
                       className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-slate-700">Tugas Latihan</label>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {moduleDraft.objective.length.toLocaleString('id-ID')} karakter
+                    </span>
+                  </div>
+                  <textarea
+                    rows={4}
+                    required
+                    value={moduleDraft.objective}
+                    onChange={(e) =>
+                      setModuleDraft({
+                        ...moduleDraft,
+                        objective: e.target.value,
+                        description: e.target.value,
+                      })
+                    }
+                    placeholder="Tuliskan instruksi tugas latihan yang harus dikerjakan siswa pada modul ini..."
+                    className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
