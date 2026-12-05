@@ -1083,6 +1083,9 @@ export default function AdminDashboard({
         return;
       }
       setExamPackages(data.examPackages);
+      if (data.examSettings) {
+        setSettings(data.examSettings);
+      }
       setExamDraft(null);
       setEditingExamId(null);
       setBanner({ type: 'success', text: 'Paket soal ujian berhasil disimpan dan langsung aktif.' });
@@ -1104,6 +1107,9 @@ export default function AdminDashboard({
     if (resp.ok) {
       const data = await resp.json();
       setExamPackages(data.examPackages);
+      if (data.examSettings) {
+        setSettings(data.examSettings);
+      }
       onConfigUpdated();
     }
   };

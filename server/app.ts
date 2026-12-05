@@ -1263,6 +1263,9 @@ export async function createApiApp(): Promise<express.Express> {
     };
 
     const saved = upsertExamPackage(pkg);
+    if (saved.active && !getExamSettings().examModeEnabled) {
+      updateExamSettings({ examModeEnabled: true });
+    }
     appendActivityLog({
       nis: 'ADMIN',
       nama: 'Admin Sekolah',
@@ -1271,7 +1274,12 @@ export async function createApiApp(): Promise<express.Express> {
       tingkat: 'normal',
       detail: `Menambahkan paket ujian "${saved.title}" dengan ${saved.testCases.length} kasus uji.`,
     });
-    res.json({ ok: true, examPackage: saved, examPackages: listExamPackages(false) });
+    res.json({
+      ok: true,
+      examPackage: saved,
+      examPackages: listExamPackages(false),
+      examSettings: getSanitizedExamSettings(),
+    });
   });
 
   app.put('/api/admin/exams/:id', requireTeacherAuth, (req, res) => {
@@ -1335,7 +1343,15 @@ export async function createApiApp(): Promise<express.Express> {
     };
 
     const saved = upsertExamPackage(updated);
-    res.json({ ok: true, examPackage: saved, examPackages: listExamPackages(false) });
+    if (saved.active && !getExamSettings().examModeEnabled) {
+      updateExamSettings({ examModeEnabled: true });
+    }
+    res.json({
+      ok: true,
+      examPackage: saved,
+      examPackages: listExamPackages(false),
+      examSettings: getSanitizedExamSettings(),
+    });
   });
 
   app.delete('/api/admin/exams/:id', requireTeacherAuth, (req, res) => {
