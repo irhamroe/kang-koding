@@ -816,7 +816,7 @@ export default function AdminDashboard({
     if (!aiRecommendation) return;
     setSubScoreInput(String(aiRecommendation.score));
     if (aiRecommendation.summary.trim()) {
-      setSubNoteInput(`[AI] ${aiRecommendation.summary.trim()}`);
+      setSubNoteInput(aiRecommendation.summary.trim());
     }
   };
 
