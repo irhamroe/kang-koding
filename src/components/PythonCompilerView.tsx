@@ -47,6 +47,14 @@ interface PythonCompilerViewProps {
   violations?: number;
   defaultSubmissionTitle?: string;
   activeExamQuestion?: string;
+  examMode?: boolean;
+  initialCode?: string;
+  resetCode?: string;
+  examLocked?: boolean;
+  blockClipboard?: boolean;
+  allowVisualize?: boolean;
+  onCodeChange?: (code: string) => void;
+  onClipboardViolation?: (action: string) => void;
 }
 
 const DEFAULT_PYTHON_CODE = '';
@@ -56,8 +64,30 @@ export default function PythonCompilerView({
   violations = 0,
   defaultSubmissionTitle,
   activeExamQuestion,
+  examMode = false,
+  initialCode,
+  resetCode,
+  examLocked = false,
+  blockClipboard,
+  allowVisualize = true,
+  onCodeChange,
+  onClipboardViolation,
 }: PythonCompilerViewProps) {
-  const [code, setCode] = useState<string>(DEFAULT_PYTHON_CODE);
+  const [code, setCode] = useState<string>(initialCode ?? DEFAULT_PYTHON_CODE);
+  const onCodeChangeRef = useRef(onCodeChange);
+  onCodeChangeRef.current = onCodeChange;
+
+  const updateCode = useCallback((nextCode: string) => {
+    setCode(nextCode);
+    onCodeChangeRef.current?.(nextCode);
+  }, []);
+
+  useEffect(() => {
+    if (examMode && typeof initialCode === 'string') {
+      setCode(initialCode);
+      onCodeChangeRef.current?.(initialCode);
+    }
+  }, [examMode, initialCode]);
   const [fontSize, setFontSize] = useState<FontSizeOption>('base');
   const [mobilePane, setMobilePane] = useState<'editor' | 'output'>('editor');
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
@@ -289,6 +319,7 @@ export default function PythonCompilerView({
   };
 
   const handleRunInteractive = async () => {
+    if (examLocked) return;
     dismissMobileKeyboard();
     setMobilePane('output');
     await closeActiveStream(true);
@@ -362,10 +393,12 @@ export default function PythonCompilerView({
       const sessionId = String(data.sessionId);
       sessionIdRef.current = sessionId;
 
+      let receivedAnyStreamEvent = false;
       const es = new EventSource(`/api/compile/interactive/stream/${encodeURIComponent(sessionId)}`);
       eventSourceRef.current = es;
 
       es.addEventListener('stdout', (event) => {
+        receivedAnyStreamEvent = true;
         try {
           const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
           if (payload.text) {
@@ -377,6 +410,7 @@ export default function PythonCompilerView({
       });
 
       es.addEventListener('stderr', (event) => {
+        receivedAnyStreamEvent = true;
         try {
           const payload = JSON.parse((event as MessageEvent).data) as { text?: string };
           if (payload.text) {
@@ -388,6 +422,7 @@ export default function PythonCompilerView({
       });
 
       es.addEventListener('ui', (event) => {
+        receivedAnyStreamEvent = true;
         try {
           const dataObj = JSON.parse((event as MessageEvent).data) as {
             payload?: UiPreviewPayload;
@@ -402,6 +437,7 @@ export default function PythonCompilerView({
       });
 
       es.addEventListener('ui_ready', (event) => {
+        receivedAnyStreamEvent = true;
         setIsUiUpdating(false);
         setStatus('success');
         try {
@@ -417,6 +453,7 @@ export default function PythonCompilerView({
       });
 
       es.addEventListener('input', (event) => {
+        receivedAnyStreamEvent = true;
         try {
           const payload = JSON.parse((event as MessageEvent).data) as { prompt?: string };
           setPendingPrompt(payload.prompt ?? '');
@@ -429,6 +466,7 @@ export default function PythonCompilerView({
       });
 
       es.addEventListener('done', (event) => {
+        receivedAnyStreamEvent = true;
         es.close();
         if (eventSourceRef.current === es) {
           eventSourceRef.current = null;
@@ -463,6 +501,14 @@ export default function PythonCompilerView({
           sessionIdRef.current = null;
           setPendingPrompt(null);
           setIsUiUpdating(false);
+          if (!receivedAnyStreamEvent) {
+            useBrowserFallbackRef.current = true;
+            runInBrowserPython(code, {
+              uiSessionKey: uiSessionKeyRef.current,
+              resetUiSession: true,
+            });
+            return;
+          }
           setStatus((prev) => (prev === 'running' || prev === 'waiting_input' ? 'error' : prev));
         }
       };
@@ -658,24 +704,34 @@ export default function PythonCompilerView({
 
   const handleClearOutput = async () => {
     await closeActiveStream(true);
+    setShowVisualize(false);
+    setDebugStepIdx(-1);
     setOutputSegments([]);
     stdinHistoryRef.current = [];
     setUiPreview(null);
     setIsUiUpdating(false);
     setPendingPrompt(null);
     setInputValue('');
+    setStatusDetail('');
     setElapsedMs(0);
     setStatus('idle');
   };
 
   const handleClearEditor = async () => {
+    if (examLocked) return;
     await closeActiveStream(true);
-    setCode('');
+    const nextCode = examMode ? (resetCode ?? initialCode ?? '') : '';
+    updateCode(nextCode);
+    setShowVisualize(false);
+    setDebugStepIdx(-1);
     setOutputSegments([]);
     stdinHistoryRef.current = [];
     setUiPreview(null);
     setIsUiUpdating(false);
     setPendingPrompt(null);
+    setInputValue('');
+    setStatusDetail('');
+    setElapsedMs(0);
     setStatus('idle');
   };
 
@@ -751,6 +807,7 @@ export default function PythonCompilerView({
   }, [authSession?.nis, authSession?.role]);
 
   useEffect(() => {
+    if (examMode) return;
     const studentNis = authSession?.nis?.trim();
     if (authSession?.role !== 'student' || !studentNis) {
       setHasSubmittedAnswer(false);
@@ -772,14 +829,14 @@ export default function PythonCompilerView({
       window.removeEventListener('focus', handleFocusSync);
       document.removeEventListener('visibilitychange', handleFocusSync);
     };
-  }, [authSession?.nis, authSession?.role, refreshSubmissionStatus]);
+  }, [examMode, authSession?.nis, authSession?.role, refreshSubmissionStatus]);
 
   useRealtimeSync(
     ['submissions', 'config'],
     () => {
       void refreshSubmissionStatus();
     },
-    authSession?.role === 'student' && Boolean(authSession?.nis?.trim()),
+    !examMode && authSession?.role === 'student' && Boolean(authSession?.nis?.trim()),
   );
 
   const handleOpenSubmitModal = async () => {
@@ -905,16 +962,19 @@ export default function PythonCompilerView({
   const isActiveExecution = status === 'running' || status === 'waiting_input';
   const isAdminUser = authSession?.role === 'admin';
   const isStudentUser = authSession?.role === 'student';
+  const showStandaloneStudentBanners = isStudentUser && !examMode;
+  const effectiveBlockClipboard =
+    typeof blockClipboard === 'boolean' ? blockClipboard : isStudentUser;
 
   return (
     <div
       className={
-        isStudentUser
+        showStandaloneStudentBanners
           ? 'min-h-[calc(100dvh-64px)] w-full space-y-3 bg-[#F1F5F9] p-3 text-slate-900 sm:p-4 lg:p-5'
           : 'w-full'
       }
     >
-      {isStudentUser && (
+      {showStandaloneStudentBanners && (
         <div className="space-y-3">
           {/* Banner 1: Status Mode Ujian Aktif (Tanpa Tombol) */}
           <div className="rounded-2xl border border-emerald-300 bg-[#ECFDF5] px-5 py-4 shadow-xs">
@@ -976,9 +1036,11 @@ export default function PythonCompilerView({
             : undefined
         }
         className={`flex w-full flex-col gap-3 bg-[#0B1120] p-2.5 text-slate-100 lg:flex-row lg:gap-4 lg:p-4 ${
-          isStudentUser
-            ? 'h-[calc(100dvh-110px)] min-h-[500px] rounded-2xl border border-slate-800 shadow-xl'
-            : 'h-[calc(100dvh-64px)]'
+          examMode
+            ? 'h-[calc(100dvh-250px)] min-h-[540px] rounded-2xl border border-slate-800 shadow-xl'
+            : showStandaloneStudentBanners
+              ? 'h-[calc(100dvh-110px)] min-h-[500px] rounded-2xl border border-slate-800 shadow-xl'
+              : 'h-[calc(100dvh-64px)]'
         }`}
       >
       {/* Mobile Pane Switcher (Editor / Output) */}
@@ -1074,22 +1136,25 @@ export default function PythonCompilerView({
 
             <button
               type="button"
+              disabled={examLocked}
               onClick={handleClearEditor}
-              title="Kosongkan editor"
-              aria-label="Kosongkan editor"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400"
+              title={examMode ? 'Reset kode ke template awal & bersihkan output' : 'Kosongkan editor'}
+              aria-label={examMode ? 'Reset kode ke template awal' : 'Kosongkan editor'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
-              disabled={isDebugging}
-              onClick={handleVisualize}
-              className="inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 px-2.5 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:opacity-50"
-            >
-              {isDebugging ? 'Memuat...' : 'Visualize'}
-            </button>
+            {allowVisualize && (
+              <button
+                type="button"
+                disabled={isDebugging || examLocked}
+                onClick={handleVisualize}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-700 bg-slate-800/70 px-2.5 text-[11px] font-semibold text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDebugging ? 'Memuat...' : 'Visualize'}
+              </button>
+            )}
           </div>
 
           {isActiveExecution ? (
@@ -1104,8 +1169,9 @@ export default function PythonCompilerView({
           ) : (
             <button
               type="button"
+              disabled={examLocked}
               onClick={handleRunInteractive}
-              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[#0EA5E9] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#0284C7]"
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[#0EA5E9] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#0284C7] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Play className="h-3 w-3 fill-current" aria-hidden="true" />
               <span>Jalankan</span>
@@ -1123,9 +1189,11 @@ export default function PythonCompilerView({
             activeDebugLine={showVisualize ? (currentStep?.line ?? null) : null}
             editorTheme="dark"
             fontSize={fontSize}
-            blockClipboard={isStudentUser}
-            onChange={setCode}
+            readOnly={examLocked}
+            blockClipboard={effectiveBlockClipboard}
+            onChange={updateCode}
             onToggleBreakpoint={handleToggleBreakpoint}
+            onClipboardViolation={onClipboardViolation}
           />
         </div>
 
@@ -1144,8 +1212,9 @@ export default function PythonCompilerView({
             ) : (
               <button
                 type="button"
+                disabled={examLocked}
                 onClick={handleRunInteractive}
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0284C7]"
+                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0EA5E9] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0284C7] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                 <span>Jalankan</span>
@@ -1157,7 +1226,7 @@ export default function PythonCompilerView({
             </span>
           </div>
 
-          {!isAdminUser && (
+          {!isAdminUser && !examMode && (
             <button
               type="button"
               disabled={!hasSubmittedAnswer && !code.trim()}
