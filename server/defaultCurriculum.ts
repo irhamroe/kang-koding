@@ -405,37 +405,77 @@ int main() {
   {
     id: 'mod-perulangan-python',
     title: '05. Perulangan di Python',
-    grade: 'Tahap 5 · Iterasi',
-    topic: 'for, range() & while',
+    grade: 'Dasar Python',
+    topic: 'for, range(), while, break & continue',
     duration: '25 menit',
     order: 5,
     description:
-      'Pelajari cara mengulang blok kode menggunakan for/range dan pola akumulator untuk menjumlahkan bilangan genap dari 1 sampai N.',
-    material: `Untuk mengulang dari \`1\` hingga \`n\`, gunakan \`range(1, n + 1)\`. Kombinasikan dengan operator modulo \`%\` untuk memeriksa bilangan genap:
+      'Pelajari cara mengulang blok kode secara otomatis di Python menggunakan for, fungsi range(), while, serta kontrol alur break dan continue.',
+    material: `## 1. Apa itu Perulangan?
+**Perulangan** (*looping*) memungkinkan program menjalankan satu blok kode berkali-kali secara otomatis tanpa harus menulis ulang kode yang sama. Di Python terdapat dua jenis perulangan:
+- **Counted Loop (\`for\`)**: jumlah perulangannya sudah diketahui pasti.
+- **Uncounted Loop (\`while\`)**: jumlah perulangannya bergantung pada syarat/kondisi tertentu.
+
+## 2. Perulangan \`for\` dan Fungsi \`range()\`
+Perulangan \`for\` sering dipasangkan dengan fungsi \`range()\` untuk menghasilkan deretan angka otomatis:
+- \`range(5)\` menghasilkan \`0, 1, 2, 3, 4\`.
+- \`range(1, 6)\` menghasilkan \`1, 2, 3, 4, 5\` (batas akhir tidak ikut).
+- \`range(2, 11, 2)\` menghasilkan \`2, 4, 6, 8, 10\` (dengan langkah 2).
 
 \`\`\`python
-total = 0
-for angka in range(1, n + 1):
-    if angka % 2 == 0:
-        total += angka
+for i in range(1, 6):
+    print(f"Perulangan ke-{i}")
+
+# Perulangan juga bisa langsung menelusuri isi list
+buah = ["apel", "mangga", "jeruk"]
+for item in buah:
+    print(item)
 \`\`\`
 
-Ingat bahwa nilai batas atas \`range(awal, batas)\` tidak ikut dihitung, jadi tuliskan \`n + 1\` agar \`n\` ikut diproses.`,
+## 3. Perulangan \`while\`
+Perulangan \`while\` terus berjalan selama kondisinya bernilai \`True\`. Pastikan selalu mengubah variabel kondisi di dalam blok \`while\` agar tidak terjadi *infinite loop* (perulangan tanpa henti).
+
+\`\`\`python
+hitung = 1
+while hitung <= 5:
+    print(f"Hitungan ke-{hitung}")
+    hitung += 1
+\`\`\`
+
+## 4. Kontrol Alur: \`break\` dan \`continue\`
+- **\`break\`**: menghentikan perulangan secara paksa sebelum selesai.
+- **\`continue\`**: melompati sisa kode pada iterasi saat ini dan langsung lanjut ke iterasi berikutnya.
+
+\`\`\`python
+for angka in range(1, 10):
+    if angka == 6:
+        break          # berhenti total saat angka == 6
+    if angka % 2 == 0:
+        continue       # lewati angka genap
+    print(angka)       # hanya mencetak 1, 3, 5
+\`\`\`
+
+Referensi materi: Petani Kode — *Belajar Pemrograman Python: Memahami Perulangan*.`,
     objective:
-      'Baca bilangan bulat positif N. Hitung dan cetak jumlah semua bilangan genap dari 1 sampai N (inklusif).',
+      'Baca satu bilangan bulat positif N dari input(). Gunakan perulangan for dengan range(1, N + 1) untuk menghitung: (1) total_genap yaitu jumlah semua bilangan genap dari 1 sampai N, dan (2) jumlah_ganjil yaitu banyaknya bilangan ganjil dari 1 sampai N. Cetak tepat 2 baris:\nTotal Genap: <total_genap>\nJumlah Ganjil: <jumlah_ganjil>',
     hints: [
-      'Siapkan variabel total = 0 sebelum perulangan dimulai.',
-      'Gunakan kondisi if angka % 2 == 0: di dalam loop for.',
+      'Siapkan variabel awal total_genap = 0 dan jumlah_ganjil = 0 sebelum perulangan dimulai.',
+      'Gunakan for angka in range(1, n + 1): agar angka 1 sampai N ikut diproses.',
+      'Di dalam loop, cek if angka % 2 == 0: lalu tambahkan total_genap += angka, sedangkan else: tambahkan jumlah_ganjil += 1.',
+      'Cetak tepat 2 baris: print(f"Total Genap: {total_genap}") dan print(f"Jumlah Ganjil: {jumlah_ganjil}").',
     ],
     sampleInput: '10',
     starterCode: {
-      python: `# Tahap 5: Perulangan di Python
+      python: `# Modul 5: Perulangan di Python (for, range, while)
 n = int(input())
-total = 0
+total_genap = 0
+jumlah_ganjil = 0
 
-# Tulis perulangan for untuk menjumlahkan bilangan genap 1..n:
+# Tulis perulangan for dari 1 sampai n (inklusif) di bawah ini:
 
-print(total)
+
+print(f"Total Genap: {total_genap}")
+print(f"Jumlah Ganjil: {jumlah_ganjil}")
 `,
       cpp: `#include <iostream>
 using namespace std;
@@ -443,82 +483,142 @@ using namespace std;
 int main() {
     int n;
     cin >> n;
-    int total = 0;
+    int total_genap = 0;
+    int jumlah_ganjil = 0;
 
     for (int angka = 1; angka <= n; angka++) {
         if (angka % 2 == 0) {
-            total += angka;
+            total_genap += angka;
+        } else {
+            jumlah_ganjil++;
         }
     }
 
-    cout << total << endl;
+    cout << "Total Genap: " << total_genap << endl;
+    cout << "Jumlah Ganjil: " << jumlah_ganjil << endl;
     return 0;
 }
 `,
     },
     testCases: [
-      { id: 't1', label: 'N = 10 -> 30', input: '10', expectedOutput: '30' },
-      { id: 't2', label: 'N = 6 -> 12', input: '6', expectedOutput: '12' },
-      { id: 't3', label: 'N = 1 -> 0', input: '1', expectedOutput: '0' },
+      { id: 't1', label: 'Uji 1 — N = 10', input: '10', expectedOutput: 'Total Genap: 30\nJumlah Ganjil: 5' },
+      { id: 't2', label: 'Uji 2 — N = 6', input: '6', expectedOutput: 'Total Genap: 12\nJumlah Ganjil: 3' },
+      { id: 't3', label: 'Uji 3 — N = 5', input: '5', expectedOutput: 'Total Genap: 6\nJumlah Ganjil: 3' },
+      { id: 't4', label: 'Uji 4 — N = 1', input: '1', expectedOutput: 'Total Genap: 0\nJumlah Ganjil: 1' },
     ],
   },
   {
     id: 'mod-struktur-list',
     title: '06. Struktur Data List',
-    grade: 'Tahap 6 · Struktur Data',
-    topic: 'List, Indexing & Iterasi Elemen',
+    grade: 'Dasar Python',
+    topic: 'List, Indeks, append, insert, remove, del & Slicing',
     duration: '30 menit',
     order: 6,
     description:
-      'Gunakan struktur data list untuk menyimpan sekumpulan nilai dalam satu variabel, lalu cari nilai tertinggi dan rata-ratanya.',
-    material: `\`list\` memungkinkan penyimpanan banyak elemen berurutan dalam satu variabel:
+      'Pelajari struktur data List di Python: indeks, menghitung panjang dengan len(), menambah elemen (append/insert), menghapus (remove/del), slicing, dan pengolahan data.',
+    material: `## 1. Mengenal List dan Indeks
+**List** adalah struktur data di Python untuk menyimpan banyak nilai sekaligus dalam satu variabel menggunakan kurung siku \`[ ]\`. List bersifat **berurutan** dan **mutable** (isinya dapat diubah).
+
+Setiap elemen list memiliki nomor posisi bernama **indeks** yang selalu dimulai dari \`0\`. Kamu juga bisa memakai indeks negatif seperti \`-1\` untuk mengambil elemen terakhir.
 
 \`\`\`python
-daftar_nilai = list(map(int, input().split()))
-print(daftar_nilai[0])  # Elemen pertama
+buah = ["jeruk", "apel", "mangga", "duren"]
+print(buah[0])   # jeruk (elemen pertama)
+print(buah[2])   # mangga
+print(buah[-1])  # duren (elemen terakhir)
 \`\`\`
 
-Anda dapat menelusuri setiap elemen list memakai \`for skor in daftar_nilai:\` atau memanfaatkan fungsi \`max(daftar_nilai)\` dan \`sum(daftar_nilai)\`.`,
-    objective:
-      'Baris pertama berisi N (jumlah data). Baris kedua berisi N bilangan nilai dipisahkan spasi. Cetak "Tertinggi: X" dan "Rata-rata: Y" (pembagian bulat // N).',
-    hints: [
-      'Gunakan max(daftar_nilai) atau bandingkan satu per satu dalam perulangan.',
-      'Gunakan sum(daftar_nilai) // n untuk menghitung rata-rata bilangan bulat.',
-    ],
-    sampleInput: '5\n70 85 90 80 75',
-    starterCode: {
-      python: `# Tahap 6: Struktur Data List
-n = int(input())
-daftar_nilai = list(map(int, input().split()))
+## 2. Menghitung Panjang List dengan \`len()\`
+Gunakan fungsi \`len(nama_list)\` untuk mengetahui jumlah elemen di dalam list:
 
-# Olah list untuk mencari nilai tertinggi dan rata-rata bulat:
+\`\`\`python
+buah = ["jeruk", "apel", "mangga", "duren"]
+print(len(buah))  # Output: 4
+\`\`\`
+
+## 3. Menambah Elemen: \`append()\` dan \`insert()\`
+- **\`append(nilai)\`**: menambahkan elemen baru di **akhir** list.
+- **\`insert(indeks, nilai)\`**: menyisipkan elemen pada **indeks tertentu**.
+
+\`\`\`python
+buah = ["jeruk", "apel", "mangga"]
+buah.append("manggis")    # ['jeruk', 'apel', 'mangga', 'manggis']
+buah.insert(1, "duku")    # ['jeruk', 'duku', 'apel', 'mangga', 'manggis']
+\`\`\`
+
+## 4. Menghapus Elemen: \`remove()\` dan \`del\`
+- **\`remove(nilai)\`**: menghapus elemen berdasarkan **nilainya**.
+- **\`del list[indeks]\`**: menghapus elemen berdasarkan **nomor indeksnya**.
+
+\`\`\`python
+buah = ["jeruk", "apel", "mangga", "duren"]
+buah.remove("apel")   # menghapus 'apel'
+del buah[0]           # menghapus elemen indeks ke-0 ('jeruk')
+\`\`\`
+
+## 5. Mengiris List (*Slicing*) & Fungsi Statistik
+Gunakan \`list[awal:akhir]\` untuk mengambil sebagian elemen (indeks \`akhir\` tidak ikut). Untuk list berisi angka, Python menyediakan \`max()\`, \`min()\`, dan \`sum()\`.
+
+\`\`\`python
+nilai = [70, 85, 90, 80, 75]
+print(nilai[1:4])          # [85, 90, 80]
+print(max(nilai))          # 90
+print(sum(nilai) // len(nilai))  # 80
+\`\`\`
+
+Referensi materi: Petani Kode — *Belajar Pemrograman Python: Memahami Struktur Data List*.`,
+    objective:
+      'Baris pertama input berisi daftar nilai ujian (bilangan bulat dipisahkan spasi). Baris kedua berisi satu nilai tambahan (bilangan bulat). Tambahkan nilai tambahan ke akhir list menggunakan .append(), lalu hitung jumlah data dengan len(), nilai tertinggi dengan max(), dan rata-rata bilangan bulat (sum // len). Cetak tepat 3 baris:\nJumlah Data: <jumlah>\nTertinggi: <tertinggi>\nRata-rata: <rata_rata>',
+    hints: [
+      'Ubah baris pertama menjadi list bilangan bulat dengan daftar_nilai = list(map(int, input().split())).',
+      'Baca nilai tambahan dengan tambahan = int(input()), lalu masukkan ke akhir list memakai daftar_nilai.append(tambahan).',
+      'Hitung jumlah = len(daftar_nilai), tertinggi = max(daftar_nilai), dan rata_rata = sum(daftar_nilai) // jumlah.',
+      'Cetak tepat 3 baris sesuai format: Jumlah Data, Tertinggi, dan Rata-rata.',
+    ],
+    sampleInput: '70 85 90 80\n75',
+    starterCode: {
+      python: `# Modul 6: Struktur Data List di Python
+daftar_nilai = list(map(int, input().split()))
+tambahan = int(input())
+
+# 1. Tambahkan nilai tambahan ke akhir daftar_nilai menggunakan .append():
+
+
+# 2. Hitung jumlah data, nilai tertinggi, dan rata-rata bulat:
+jumlah = 0
 tertinggi = 0
 rata_rata = 0
 
+print(f"Jumlah Data: {jumlah}")
 print(f"Tertinggi: {tertinggi}")
 print(f"Rata-rata: {rata_rata}")
 `,
       cpp: `#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
 using namespace std;
 
 int main() {
-    int n;
-    cin >> n;
-    int tertinggi = -1;
-    int jumlah = 0;
+    string line;
+    getline(cin, line);
+    istringstream iss(line);
+    vector<int> daftar;
+    int x;
+    while (iss >> x) daftar.push_back(x);
+    int tambahan;
+    cin >> tambahan;
+    daftar.push_back(tambahan);
 
-    for (int i = 0; i < n; i++) {
-        int skor;
-        cin >> skor;
-        if (i == 0 || skor > tertinggi) {
-            tertinggi = skor;
-        }
-        jumlah += skor;
+    int tertinggi = daftar[0];
+    int total = 0;
+    for (int v : daftar) {
+        if (v > tertinggi) tertinggi = v;
+        total += v;
     }
-
-    int rata_rata = jumlah / n;
+    cout << "Jumlah Data: " << daftar.size() << endl;
     cout << "Tertinggi: " << tertinggi << endl;
-    cout << "Rata-rata: " << rata_rata << endl;
+    cout << "Rata-rata: " << (total / (int)daftar.size()) << endl;
     return 0;
 }
 `,
@@ -526,74 +626,132 @@ int main() {
     testCases: [
       {
         id: 't1',
-        label: '5 Nilai',
-        input: '5\n70 85 90 80 75',
-        expectedOutput: 'Tertinggi: 90\nRata-rata: 80',
+        label: 'Uji 1 — 4 nilai + 75',
+        input: '70 85 90 80\n75',
+        expectedOutput: 'Jumlah Data: 5\nTertinggi: 90\nRata-rata: 80',
       },
       {
         id: 't2',
-        label: '4 Nilai',
-        input: '4\n60 100 80 80',
-        expectedOutput: 'Tertinggi: 100\nRata-rata: 80',
+        label: 'Uji 2 — 3 nilai + 80',
+        input: '60 100 80\n80',
+        expectedOutput: 'Jumlah Data: 4\nTertinggi: 100\nRata-rata: 80',
+      },
+      {
+        id: 't3',
+        label: 'Uji 3 — 3 nilai + 100',
+        input: '50 60 70\n100',
+        expectedOutput: 'Jumlah Data: 4\nTertinggi: 100\nRata-rata: 70',
       },
     ],
   },
   {
     id: 'mod-fungsi-python',
     title: '07. Fungsi di Python',
-    grade: 'Tahap 7 · Modularitas',
-    topic: 'def Fungsi, Parameter & return',
+    grade: 'Dasar Python',
+    topic: 'def, Parameter, return & Scope Variabel',
     duration: '30 menit',
     order: 7,
     description:
-      'Bangun fungsi modular sendiri menggunakan def dan return untuk memecah logika perhitungan menjadi blok kode yang rapi.',
-    material: `Fungsi didefinisikan dengan kata kunci \`def\` dan mengembalikan hasil dengan \`return\`:
+      'Pelajari cara membuat fungsi modular di Python menggunakan def, mengirim parameter, mengembalikan nilai dengan return, serta memahami variabel global dan lokal.',
+    material: `## 1. Membuat dan Memanggil Fungsi dengan \`def\`
+**Fungsi** adalah blok kode terstruktur yang diberi nama agar bisa dipanggil berulang kali tanpa menulis ulang kode yang sama. Di Python, fungsi dibuat menggunakan kata kunci **\`def\`** diikuti nama fungsi dan tanda kurung \`()\`.
 
 \`\`\`python
-def faktorial(n):
-    if n <= 1:
-        return 1
-    return n * faktorial(n - 1)
+def salam():
+    print("Halo, Selamat Belajar Python!")
+
+# Memanggil fungsi
+salam()
 \`\`\`
 
-Dengan fungsi, logika program menjadi terstruktur, mudah dibaca, dan dapat dipanggil berulang kali dengan parameter berbeda.`,
-    objective:
-      'Baca bilangan bulat non-negatif N (0 <= N <= 12). Lengkapi fungsi faktorial(n) menggunakan def & return, lalu cetak hasil N!.',
-    hints: [
-      'Jika n <= 1, kembalikan 1 karena 0! = 1 dan 1! = 1.',
-      'Untuk n > 1, Anda bisa memakai rekursi (n * faktorial(n - 1)) atau perulangan for.',
-    ],
-    sampleInput: '5',
-    starterCode: {
-      python: `# Tahap 7: Fungsi di Python
-def faktorial(n):
-    # Lengkapi isi fungsi faktorial di bawah ini:
-    return 1
+## 2. Fungsi dengan Parameter dan Argumen
+**Parameter** adalah variabel di dalam tanda kurung saat mendefinisikan fungsi untuk menerima data masukan. Nilai yang dikirim saat memanggil fungsi disebut **argumen**.
 
-angka = int(input())
-print(faktorial(angka))
+\`\`\`python
+def sapa_siswa(nama):
+    print(f"Halo, {nama}! Semangat belajar ya.")
+
+sapa_siswa("Alya")
+sapa_siswa("Bagas")
+\`\`\`
+
+## 3. Mengembalikan Nilai dengan \`return\`
+Agar hasil perhitungan dari sebuah fungsi bisa disimpan ke dalam variabel atau diolah kembali, gunakan kata kunci **\`return\`**:
+
+\`\`\`python
+def luas_persegi_panjang(panjang, lebar):
+    luas = panjang * lebar
+    return luas
+
+hasil = luas_persegi_panjang(10, 5)
+print(hasil)  # Output: 50
+\`\`\`
+
+## 4. Variabel Global dan Variabel Lokal
+Ruang lingkup (*scope*) variabel menentukan di mana variabel dapat diakses:
+- **Variabel Lokal**: dibuat di dalam fungsi, hanya bisa diakses di dalam fungsi tersebut.
+- **Variabel Global**: dibuat di luar fungsi, dapat dibaca oleh seluruh fungsi di dalam program.
+
+\`\`\`python
+nama_sekolah = "SMAN 1 Nusantara"  # variabel global
+
+def tampilkan_info():
+    kelas = "XI"                   # variabel lokal
+    print(f"{nama_sekolah} - Kelas {kelas}")
+
+tampilkan_info()
+\`\`\`
+
+Referensi materi: Petani Kode — *Belajar Python: Memahami Fungsi dan Prosedur pada Python*.`,
+    objective:
+      'Lengkapi dua fungsi menggunakan def dan return: (1) hitung_luas(panjang, lebar) yang mengembalikan panjang * lebar, dan (2) hitung_keliling(panjang, lebar) yang mengembalikan 2 * (panjang + lebar). Program membaca panjang (baris 1) dan lebar (baris 2) sebagai bilangan bulat, lalu mencetak tepat 2 baris:\nLuas: <luas>\nKeliling: <keliling>',
+    hints: [
+      'Di dalam def hitung_luas(panjang, lebar): kembalikan hasil dengan return panjang * lebar.',
+      'Di dalam def hitung_keliling(panjang, lebar): kembalikan hasil dengan return 2 * (panjang + lebar).',
+      'Panggil kedua fungsi tersebut setelah membaca p = int(input()) dan l = int(input()), lalu cetak hasilnya sesuai format.',
+    ],
+    sampleInput: '10\n5',
+    starterCode: {
+      python: `# Modul 7: Fungsi di Python (def, Parameter & return)
+def hitung_luas(panjang, lebar):
+    # Kembalikan luas persegi panjang:
+    return 0
+
+def hitung_keliling(panjang, lebar):
+    # Kembalikan keliling persegi panjang:
+    return 0
+
+p = int(input())
+l = int(input())
+
+print(f"Luas: {hitung_luas(p, l)}")
+print(f"Keliling: {hitung_keliling(p, l)}")
 `,
       cpp: `#include <iostream>
 using namespace std;
 
-long long faktorial(int n) {
-    if (n <= 1) return 1;
-    return n * faktorial(n - 1);
+int hitung_luas(int panjang, int lebar) {
+    return panjang * lebar;
+}
+
+int hitung_keliling(int panjang, int lebar) {
+    return 2 * (panjang + lebar);
 }
 
 int main() {
-    int angka;
-    cin >> angka;
-    long long hasil = faktorial(angka);
-    cout << hasil << endl;
+    int p, l;
+    cin >> p >> l;
+    cout << "Luas: " << hitung_luas(p, l) << endl;
+    cout << "Keliling: " << hitung_keliling(p, l) << endl;
     return 0;
 }
 `,
     },
     testCases: [
-      { id: 't1', label: '5! = 120', input: '5', expectedOutput: '120' },
-      { id: 't2', label: '0! = 1', input: '0', expectedOutput: '1' },
-      { id: 't3', label: '7! = 5040', input: '7', expectedOutput: '5040' },
+      { id: 't1', label: 'Uji 1 — 10 x 5', input: '10\n5', expectedOutput: 'Luas: 50\nKeliling: 30' },
+      { id: 't2', label: 'Uji 2 — 8 x 8', input: '8\n8', expectedOutput: 'Luas: 64\nKeliling: 32' },
+      { id: 't3', label: 'Uji 3 — 12 x 4', input: '12\n4', expectedOutput: 'Luas: 48\nKeliling: 32' },
+      { id: 't4', label: 'Uji 4 — 7 x 3', input: '7\n3', expectedOutput: 'Luas: 21\nKeliling: 20' },
     ],
   },
 ];
