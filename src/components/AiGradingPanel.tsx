@@ -150,34 +150,40 @@ export default function AiGradingPanel({
             </div>
           )}
 
-          {(recommendation.strengths.length > 0 || recommendation.improvements.length > 0) && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {recommendation.strengths.length > 0 && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
-                  <p className="mb-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase">
-                    Kelebihan
-                  </p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700">
-                    {recommendation.strengths.map((s, i) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {recommendation.improvements.length > 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3.5 py-2.5">
-                  <p className="mb-1 text-[10px] font-bold tracking-wider text-amber-700 uppercase">
-                    Perlu Diperbaiki
-                  </p>
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700">
-                    {recommendation.improvements.map((s, i) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
+              <p className="mb-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase">
+                Kelebihan
+              </p>
+              {recommendation.strengths.length > 0 ? (
+                <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700">
+                  {recommendation.strengths.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Belum ada kelebihan menonjol yang tercatat pada kode ini.
+                </p>
               )}
             </div>
-          )}
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3.5 py-2.5">
+              <p className="mb-1 text-[10px] font-bold tracking-wider text-amber-700 uppercase">
+                Perlu Diperbaiki
+              </p>
+              {recommendation.improvements.length > 0 ? (
+                <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700">
+                  {recommendation.improvements.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Tidak ada kekurangan signifikan — kode sudah memenuhi ketentuan soal dengan baik.
+                </p>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

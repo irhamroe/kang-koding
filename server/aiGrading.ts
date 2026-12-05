@@ -415,6 +415,13 @@ function buildLocalFallbackEvaluation(
   }
 
   const finalScore = clampScore(correctnessScore + rulesScore + qualityScore);
+  if (finalScore < 100 && improvements.length === 0) {
+    improvements.push(
+      hasTests
+        ? 'Periksa kembali detail format output dan efisiensi kode agar mencapai hasil maksimal.'
+        : 'Periksa kembali kesesuaian detail format output dengan seluruh ketentuan soal karena soal ini belum memiliki kasus uji otomatis.',
+    );
+  }
   const statusKkm = finalScore >= (input.kkm || 75) ? 'mencapai KKM' : 'masih di bawah KKM';
   const passedCount = executedTests.filter((t) => t.passed).length;
   const summary = hasTests
