@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   Edit3,
+  Eye,
   FileCode2,
   FileSpreadsheet,
   FileText,
@@ -60,6 +61,7 @@ import {
   useRealtimeSyncStatus,
 } from '../utils/realtimeSync';
 import AiGradingPanel, { type AiGradeRecommendation } from './AiGradingPanel';
+import StudentPreviewModal, { type StudentPreviewTarget } from './StudentPreviewModal';
 import UiPreviewPanel from './UiPreviewPanel';
 
 interface AdminDashboardProps {
@@ -195,6 +197,7 @@ export default function AdminDashboard({
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [moduleDraft, setModuleDraft] = useState<Omit<LearningModule, 'id'> | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<StudentPreviewTarget | null>(null);
 
   // Student CRUD & Grade state
   const [showAddStudent, setShowAddStudent] = useState(false);
@@ -2563,12 +2566,28 @@ export default function AdminDashboard({
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="admin-active-exam-question"
-                  className="mb-1 block text-[11px] font-semibold text-slate-700"
-                >
-                  Isi Soal Ujian untuk Siswa
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="admin-active-exam-question"
+                    className="block text-[11px] font-semibold text-slate-700"
+                  >
+                    Isi Soal Ujian untuk Siswa
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewTarget({
+                        kind: 'banner',
+                        title: settings.defaultSubmissionTitle ?? 'Praktik Python',
+                        question: settings.activeExamQuestion ?? '',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                  >
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Preview Soal Siswa</span>
+                  </button>
+                </div>
                 <textarea
                   id="admin-active-exam-question"
                   rows={3}
@@ -2854,16 +2873,26 @@ export default function AdminDashboard({
                   <h3 className="text-base font-bold text-slate-900">
                     {editingExamId ? 'Ubah Paket Soal Ujian' : 'Buat Paket Soal Ujian Baru'}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExamDraft(null);
-                      setEditingExamId(null);
-                    }}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTarget({ kind: 'exam', exam: examDraft })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview Tampilan Siswa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExamDraft(null);
+                        setEditingExamId(null);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
@@ -3134,16 +3163,26 @@ export default function AdminDashboard({
                   <h3 className="text-base font-bold text-slate-900">
                     {editingModuleId ? 'Ubah Modul Latihan' : 'Buat Modul Latihan Baru'}
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModuleDraft(null);
-                      setEditingModuleId(null);
-                    }}
-                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTarget({ kind: 'module', module: moduleDraft })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview Tampilan Siswa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModuleDraft(null);
+                        setEditingModuleId(null);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
@@ -3443,6 +3482,15 @@ export default function AdminDashboard({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        onClick={() => setPreviewTarget({ kind: 'exam', exam: pkg })}
+                        title="Lihat tampilan soal seperti siswa"
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Preview</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleToggleExamActive(pkg)}
                         className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
@@ -3537,6 +3585,15 @@ export default function AdminDashboard({
                             <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTarget({ kind: 'module', module: mod })}
+                          title="Lihat tampilan modul seperti siswa"
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Preview</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -3935,6 +3992,14 @@ export default function AdminDashboard({
                               title="Turunkan urutan"
                             >
                               <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTarget({ kind: 'module', module: mod })}
+                              className="rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800"
+                              title="Preview tampilan siswa"
+                            >
+                              <Eye className="h-4 w-4" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
@@ -4922,9 +4987,25 @@ export default function AdminDashboard({
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Soal Ujian untuk Siswa (Tampil di Banner Compiler Siswa)
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Soal Ujian untuk Siswa (Tampil di Banner Compiler Siswa)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewTarget({
+                          kind: 'banner',
+                          title: settings.defaultSubmissionTitle ?? 'Praktik Python',
+                          question: settings.activeExamQuestion ?? '',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Preview Banner Siswa</span>
+                    </button>
+                  </div>
                   <textarea
                     rows={4}
                     maxLength={8000}
@@ -5645,6 +5726,10 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+        <StudentPreviewModal
+          target={previewTarget}
+          onClose={() => setPreviewTarget(null)}
+        />
         </main>
       </div>
     </div>
