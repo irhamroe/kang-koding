@@ -212,7 +212,19 @@ export default function App() {
     };
   }, []);
 
-  const isStudentExamMode = Boolean(examSettings.examModeEnabled);
+  const isStudentExamMode = (() => {
+    if (!examSettings.examModeEnabled || authSession?.role !== 'student') return false;
+    const studentKelas = (authSession.kelas ?? '').trim().toLowerCase();
+    const activeExams = examPackages.filter((p) => p.active !== false);
+    if (activeExams.length === 0) return false;
+    return activeExams.some((p) => {
+      const targets = Array.isArray(p.targetClasses)
+        ? p.targetClasses.map((c) => c.trim().toLowerCase()).filter(Boolean)
+        : [];
+      if (targets.length === 0) return true; // Semua Kelas
+      return studentKelas.length > 0 && targets.includes(studentKelas);
+    });
+  })();
   const studentLocked = authSession?.role === 'student' && isStudentExamMode;
 
   const armStudentProtection = useCallback(() => {

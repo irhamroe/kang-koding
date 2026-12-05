@@ -2342,9 +2342,25 @@ export default function AdminDashboard({
                   </h3>
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  {settings.examModeEnabled
-                    ? 'Saat ini Mode Ujian aktif: siswa langsung masuk ke halaman Compiler & Ujian dengan pengawasan layar penuh.'
-                    : 'Saat ini Mode Belajar Mandiri aktif: siswa masuk ke Roadmap Python dan wajib menyelesaikan materi secara berurutan.'}
+                  {(() => {
+                    if (!settings.examModeEnabled) {
+                      return 'Saat ini Mode Belajar Mandiri aktif: siswa masuk ke Roadmap Python dan wajib menyelesaikan materi secara berurutan.';
+                    }
+                    const activeExams = examPackages.filter((p) => p.active !== false);
+                    if (activeExams.length === 0) {
+                      return 'Mode Ujian aktif, namun belum ada paket soal yang diaktifkan di Kelola Soal → Soal Ujian (siswa sementara tetap di Roadmap Belajar).';
+                    }
+                    const hasAllClasses = activeExams.some(
+                      (p) => !p.targetClasses || p.targetClasses.length === 0,
+                    );
+                    if (hasAllClasses) {
+                      return 'Mode Ujian aktif untuk Semua Kelas sesuai paket soal di Kelola Soal → Soal Ujian.';
+                    }
+                    const targetedClasses = Array.from(
+                      new Set(activeExams.flatMap((p) => p.targetClasses ?? [])),
+                    );
+                    return `Mode Ujian aktif khusus untuk kelas: ${targetedClasses.join(', ')}. Siswa kelas lain tetap lanjut mengerjakan Roadmap Belajar.`;
+                  })()}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
