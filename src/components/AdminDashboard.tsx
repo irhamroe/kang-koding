@@ -815,8 +815,9 @@ export default function AdminDashboard({
   const handleApplyAiRecommendation = () => {
     if (!aiRecommendation) return;
     setSubScoreInput(String(aiRecommendation.score));
-    if (aiRecommendation.summary.trim()) {
-      setSubNoteInput(aiRecommendation.summary.trim());
+    const naturalNote = (aiRecommendation.teacherFeedback || aiRecommendation.summary || '').trim();
+    if (naturalNote) {
+      setSubNoteInput(naturalNote);
     }
   };
 

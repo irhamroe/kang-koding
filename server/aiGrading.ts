@@ -25,8 +25,10 @@ export interface AiGradeCriterion {
 export interface AiGradeResult {
   /** Nilai rekomendasi 0–100. */
   score: number;
-  /** Ringkasan penilaian singkat. */
+  /** Ringkasan penilaian singkat untuk guru. */
   summary: string;
+  /** Catatan / umpan balik guru bergaya bahasa natural manusia untuk langsung diterapkan. */
+  teacherFeedback: string;
   /** Kelebihan hasil pekerjaan siswa. */
   strengths: string[];
   /** Hal yang perlu diperbaiki / saran. */
@@ -179,7 +181,8 @@ ${(input.outputSiswa ?? '').slice(0, 4000) || '(belum ada output)'}
 Balas HANYA dengan objek JSON valid (tanpa teks lain, tanpa markdown) dengan struktur:
 {
   "score": <angka 0–100>,
-  "summary": "<ringkasan penilaian singkat, 1–2 kalimat>",
+  "summary": "<ringkasan penilaian singkat untuk guru, 1–2 kalimat>",
+  "teacherFeedback": "<catatan / umpan balik langsung dari guru kepada siswa, 1–2 kalimat dengan bahasa Indonesia yang natural, hangat, dan luwes seperti tulisan guru sungguhan; sebutkan bagian kodingan siswa yang sudah sesuai atau masih perlu diperbaiki terhadap ketentuan soal; JANGAN menyebut kata 'AI', 'evaluasi otomatis', 'sistem', atau gaya laporan kaku seperti 'Program siswa telah...'>",
   "strengths": ["<kelebihan 1>", "<kelebihan 2>"],
   "improvements": ["<saran perbaikan 1>", "<saran perbaikan 2>"],
   "criteria": [
@@ -413,13 +416,48 @@ function buildLocalFallbackEvaluation(
 
   const finalScore = clampScore(correctnessScore + rulesScore + qualityScore);
   const statusKkm = finalScore >= (input.kkm || 75) ? 'mencapai KKM' : 'masih di bawah KKM';
+  const passedCount = executedTests.filter((t) => t.passed).length;
   const summary = hasTests
-    ? `Evaluasi otomatis merekomendasikan nilai ${finalScore} (${statusKkm}) berdasarkan kelulusan ${executedTests.filter((t) => t.passed).length}/${executedTests.length} kasus uji dan kesesuaian struktur kode dengan ketentuan soal.`
+    ? `Evaluasi otomatis merekomendasikan nilai ${finalScore} (${statusKkm}) berdasarkan kelulusan ${passedCount}/${executedTests.length} kasus uji dan kesesuaian struktur kode dengan ketentuan soal.`
     : `Evaluasi otomatis merekomendasikan nilai ${finalScore} (${statusKkm}) berdasarkan kelengkapan kode, kesesuaian ketentuan soal, dan hasil eksekusi.`;
+
+  let teacherFeedback: string;
+  if (hasTests && passedCount === executedTests.length && missingConstructs.length === 0) {
+    teacherFeedback =
+      'Mantap! Kodemu sudah berjalan dengan benar dan memenuhi semua ketentuan soal. Pertahankan kerapian serta ketelitianmu ya.';
+  } else if (hasTests && passedCount > 0) {
+    const missingHint =
+      missingConstructs.length > 0
+        ? ` serta lengkapi ${missingConstructs.join(' dan ')}`
+        : '';
+    teacherFeedback = `Usahamu sudah cukup bagus, ${passedCount} dari ${executedTests.length} uji sudah berhasil. Coba periksa kembali logika dan format output untuk kasus lainnya${missingHint} agar sesuai ketentuan soal.`;
+  } else if (hasTests && passedCount === 0) {
+    const missingHint =
+      missingConstructs.length > 0
+        ? ` Pastikan juga sudah memakai ${missingConstructs.join(' dan ')} sesuai petunjuk soal.`
+        : '';
+    teacherFeedback = `Hasil output kodemu belum sesuai dengan yang diminta soal. Coba cek ulang alur logika dan format print-nya ya.${missingHint}`;
+  } else if (input.statusEksekusi === 'Error') {
+    teacherFeedback =
+      'Kodemu masih mengalami error saat dijalankan. Coba periksa kembali penulisan sintaks dan alurnya agar bisa berjalan sesuai ketentuan soal.';
+  } else if (missingConstructs.length === 0 && finalScore >= (input.kkm || 75)) {
+    teacherFeedback =
+      'Bagus, struktur kodinganmu sudah mengikuti ketentuan soal dan dapat berjalan dengan baik. Terus tingkatkan ketelitian saat memeriksa detail output ya.';
+  } else if (missingConstructs.length > 0) {
+    teacherFeedback = `Dasar kodinganmu sudah mulai terlihat, namun masih perlu melengkapi ${missingConstructs.join(' dan ')} agar benar-benar sesuai dengan ketentuan soal.`;
+  } else {
+    teacherFeedback =
+      'Pekerjaanmu sudah cukup baik, coba periksa kembali kesesuaian hasil output dengan ketentuan soal agar nilaimu makin maksimal.';
+  }
+
+  if ((input.pelanggaran ?? 0) > 0) {
+    teacherFeedback += ' Ke depannya tetap jaga fokus dan disiplin selama pengerjaan berlangsung ya.';
+  }
 
   return {
     score: finalScore,
     summary,
+    teacherFeedback,
     strengths: strengths.slice(0, 4),
     improvements: improvements.slice(0, 4),
     criteria,
@@ -487,12 +525,16 @@ export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResul
       const summary =
         typeof parsed.summary === 'string' && parsed.summary.trim()
           ? parsed.summary.trim().slice(0, 1200)
-          : 'Tidak ada ringkasan dari AI.';
+          : 'Penilaian selesai berdasarkan ketentuan soal.';
+      const teacherFeedback =
+        typeof parsed.teacherFeedback === 'string' && parsed.teacherFeedback.trim()
+          ? parsed.teacherFeedback.trim().slice(0, 1200)
+          : summary;
       const strengths = normalizeStringList(parsed.strengths);
       const improvements = normalizeStringList(parsed.improvements);
       const criteria = normalizeCriteria(parsed.criteria);
 
-      return { score, summary, strengths, improvements, criteria, model, mode: 'gemini' };
+      return { score, summary, teacherFeedback, strengths, improvements, criteria, model, mode: 'gemini' };
     } catch (err) {
       lastError = err;
       const errMsg = err instanceof Error ? err.message : String(err);

@@ -10,6 +10,7 @@ export interface AiGradeCriterion {
 export interface AiGradeRecommendation {
   score: number;
   summary: string;
+  teacherFeedback?: string;
   strengths: string[];
   improvements: string[];
   criteria: AiGradeCriterion[];
