@@ -11,6 +11,7 @@ import {
   subscribeInteractiveSession,
 } from './compiler.ts';
 import { LIBRARY_CATALOG, sanitizeCustomLibraries } from './libraries.ts';
+import { generateAiGrade, getAiConfigStatus } from './aiGrading.ts';
 import {
   buildLogsCsv,
   buildStudentsCsv,
@@ -37,6 +38,7 @@ import {
   flushStoreSyncs,
   getAuthStatus,
   getExamSettings,
+  getSanitizedExamSettings,
   getStoreInfo,
   getSyncVersions,
   gradeSubmission,
@@ -209,7 +211,7 @@ export async function createApiApp(): Promise<express.Express> {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.json({
-      examSettings: getExamSettings(),
+      examSettings: getSanitizedExamSettings(),
       learningModules: listLearningModules(),
       examPackages: listExamPackages(true),
       libraries: LIBRARY_CATALOG,
@@ -618,13 +620,15 @@ export async function createApiApp(): Promise<express.Express> {
   app.get('/api/admin/overview', requireTeacherAuth, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
+    const rawSettings = getExamSettings();
     res.json({
       students: listStudents(),
       logs: listActivityLogs(),
       submissions: listSubmissions(),
       examPackages: listExamPackages(false),
       learningModules: listLearningModules(),
-      examSettings: getExamSettings(),
+      examSettings: getSanitizedExamSettings(),
+      aiStatus: getAiConfigStatus(rawSettings.geminiApiKey),
       database: getStoreInfo(),
     });
   });
@@ -656,7 +660,18 @@ export async function createApiApp(): Promise<express.Express> {
       res.status(400).json({ error: 'NISN siswa dan ID modul wajib diisi.' });
       return;
     }
-    const result = markStudentModuleCompleted(nis, moduleId);
+    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
+    const output = typeof req.body?.output === 'string' ? req.body.output : undefined;
+    const passedTests =
+      typeof req.body?.passedTests === 'number' ? req.body.passedTests : undefined;
+    const totalTests =
+      typeof req.body?.totalTests === 'number' ? req.body.totalTests : undefined;
+
+    const result = markStudentModuleCompleted(
+      nis,
+      moduleId,
+      code !== undefined ? { code, output, passedTests, totalTests } : undefined,
+    );
     if (result.student) {
       appendActivityLog({
         nis: result.student.nis,
@@ -698,6 +713,8 @@ export async function createApiApp(): Promise<express.Express> {
         lastCompletedTitle,
         status: s.status,
         nilai: s.nilai,
+        moduleGrades: s.moduleGrades ?? {},
+        moduleSubmissions: s.moduleSubmissions ?? {},
       };
     });
 
@@ -958,6 +975,196 @@ export async function createApiApp(): Promise<express.Express> {
       submissions: listSubmissions(),
       students: listStudents(),
     });
+  });
+
+  // --- AI-Assisted Grading Recommendation (Ulangan / Compiler, Ujian Terjadwal, Tugas Roadmap) ---
+  app.post('/api/admin/submissions/:id/ai-grade', requireTeacherAuth, async (req, res) => {
+    const submission = listSubmissions().find((s) => s.id === req.params.id);
+    if (!submission) {
+      res.status(404).json({ error: 'Kiriman jawaban tidak ditemukan.' });
+      return;
+    }
+
+    const normalizedJudul = submission.judul.trim().toLowerCase();
+    const examPkg = listExamPackages(false).find(
+      (p) => p.title.trim().toLowerCase() === normalizedJudul,
+    );
+    const matchedMod = listLearningModules().find(
+      (m) => m.title.trim().toLowerCase() === normalizedJudul,
+    );
+    const currentSettings = getExamSettings();
+    const student = findStudentByNis(submission.nis);
+    const detectedLang: Language =
+      submission.code.includes('#include') || submission.code.includes('std::') || submission.code.includes('int main(')
+        ? 'cpp'
+        : student?.bahasa === 'cpp'
+          ? 'cpp'
+          : 'python';
+
+    const deskripsiSoal = examPkg?.description
+      ?? (matchedMod ? `${matchedMod.description}\nTugas: ${matchedMod.objective}` : undefined)
+      ?? (currentSettings.activeExamQuestion || '');
+    const instruksiSoal = examPkg?.instructions ?? matchedMod?.hints ?? [];
+
+    try {
+      const recommendation = await generateAiGrade({
+        kategoriTugas: examPkg ? 'ujian' : matchedMod ? 'roadmap' : 'ulangan',
+        judul: submission.judul,
+        bahasa: detectedLang,
+        deskripsiSoal,
+        instruksiSoal,
+        materiSoal: matchedMod?.material,
+        sampleInput: examPkg?.sampleInput ?? matchedMod?.sampleInput ?? '',
+        sampleOutput: examPkg?.sampleOutput ?? '',
+        testCases: examPkg?.testCases ?? matchedMod?.testCases ?? [],
+        kodeSiswa: submission.code,
+        outputSiswa: submission.output,
+        statusEksekusi: submission.status,
+        pelanggaran: submission.pelanggaran,
+        kkm: currentSettings.kkm,
+        apiKeyOverride: currentSettings.geminiApiKey,
+      });
+
+      appendActivityLog({
+        nis: submission.nis,
+        nama: submission.nama,
+        kelas: submission.kelas,
+        aktivitas: 'Rekomendasi Nilai AI',
+        tingkat: 'normal',
+        detail: `AI merekomendasikan nilai ${recommendation.score} untuk kiriman "${submission.judul}" (${recommendation.model}). Menunggu keputusan guru.`,
+      });
+
+      res.json({ ok: true, recommendation });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menghubungi layanan AI.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/students/:nis/ai-grade', requireTeacherAuth, async (req, res) => {
+    const student = findStudentByNis(req.params.nis);
+    if (!student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    const code =
+      typeof req.body?.code === 'string' && req.body.code.trim()
+        ? req.body.code
+        : student.kodeTerakhir ?? '';
+    if (!code.trim()) {
+      res.status(400).json({ error: 'Siswa belum memiliki jawaban kode ujian untuk dinilai.' });
+      return;
+    }
+
+    const currentSettings = getExamSettings();
+    const paketTitle = (student.paketUjian || currentSettings.defaultSubmissionTitle || 'Ujian Pemrograman').trim();
+    const examPkg = listExamPackages(false).find(
+      (p) => p.title.trim().toLowerCase() === paketTitle.toLowerCase(),
+    );
+
+    try {
+      const recommendation = await generateAiGrade({
+        kategoriTugas: 'ujian',
+        judul: paketTitle,
+        bahasa: student.bahasa || 'python',
+        deskripsiSoal: examPkg?.description ?? currentSettings.activeExamQuestion ?? '',
+        instruksiSoal: examPkg?.instructions ?? [],
+        sampleInput: examPkg?.sampleInput ?? '',
+        sampleOutput: examPkg?.sampleOutput ?? '',
+        testCases: examPkg?.testCases ?? [],
+        kodeSiswa: code,
+        outputSiswa: '',
+        statusEksekusi: student.status === 'Selesai' ? 'Sukses' : student.status,
+        pelanggaran: student.pelanggaran,
+        kkm: currentSettings.kkm,
+        apiKeyOverride: currentSettings.geminiApiKey,
+      });
+
+      appendActivityLog({
+        nis: student.nis,
+        nama: student.nama,
+        kelas: student.kelas,
+        aktivitas: 'Rekomendasi Nilai AI (Ujian)',
+        tingkat: 'normal',
+        detail: `AI merekomendasikan nilai ${recommendation.score} untuk ujian "${paketTitle}" (${recommendation.model}).`,
+      });
+
+      res.json({ ok: true, recommendation });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menganalisis jawaban ujian dengan AI.';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/learning/ai-grade', requireTeacherAuth, async (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NIS siswa dan ID modul wajib diisi.' });
+      return;
+    }
+    const student = findStudentByNis(nis);
+    if (!student) {
+      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
+      return;
+    }
+    const mod = listLearningModules().find((m) => m.id === moduleId);
+    if (!mod) {
+      res.status(404).json({ error: 'Modul roadmap tidak ditemukan.' });
+      return;
+    }
+
+    const savedSub = student.moduleSubmissions?.[moduleId];
+    const code =
+      typeof req.body?.code === 'string' && req.body.code.trim()
+        ? req.body.code
+        : savedSub?.code ?? '';
+    if (!code.trim()) {
+      res.status(400).json({
+        error: 'Belum ada kode tugas roadmap tersimpan untuk modul ini. Minta siswa menyelesaikan uji modul atau tempel kode secara manual.',
+      });
+      return;
+    }
+
+    const currentSettings = getExamSettings();
+    try {
+      const recommendation = await generateAiGrade({
+        kategoriTugas: 'roadmap',
+        judul: mod.title,
+        bahasa: 'python',
+        deskripsiSoal: `${mod.description}\n\nTugas Latihan: ${mod.objective}`,
+        instruksiSoal: mod.hints ?? [],
+        materiSoal: mod.material,
+        sampleInput: mod.sampleInput ?? '',
+        sampleOutput: mod.testCases?.[0]?.expectedOutput ?? '',
+        testCases: mod.testCases ?? [],
+        kodeSiswa: code,
+        outputSiswa: savedSub?.output ?? '',
+        statusEksekusi:
+          savedSub?.totalTests && savedSub.passedTests === savedSub.totalTests
+            ? 'Sukses'
+            : savedSub?.output
+              ? 'Sukses'
+              : 'Belum Dijalankan',
+        pelanggaran: 0,
+        kkm: currentSettings.kkm,
+        apiKeyOverride: currentSettings.geminiApiKey,
+      });
+
+      appendActivityLog({
+        nis: student.nis,
+        nama: student.nama,
+        kelas: student.kelas,
+        aktivitas: 'Rekomendasi Nilai AI (Roadmap)',
+        tingkat: 'normal',
+        detail: `AI merekomendasikan nilai ${recommendation.score} untuk tugas roadmap "${mod.title}" (${recommendation.model}).`,
+      });
+
+      res.json({ ok: true, recommendation });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menganalisis tugas roadmap dengan AI.';
+      res.status(502).json({ error: message });
+    }
   });
 
   app.delete('/api/admin/submissions/:id', requireTeacherAuth, (req, res) => {
@@ -1252,6 +1459,8 @@ export async function createApiApp(): Promise<express.Express> {
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,
       allowDebugInExam: req.body?.allowDebugInExam,
+      geminiApiKey: typeof req.body?.geminiApiKey === 'string' ? req.body.geminiApiKey : undefined,
+      clearGeminiApiKey: Boolean(req.body?.clearGeminiApiKey),
     });
     appendActivityLog({
       nis: 'ADMIN',
@@ -1261,7 +1470,11 @@ export async function createApiApp(): Promise<express.Express> {
       tingkat: 'normal',
       detail: `KKM diatur ke ${updated.kkm}, Anti Pindah Tab: ${updated.strictTabSwitch ? 'Aktif' : 'Nonaktif'}.`,
     });
-    res.json({ ok: true, examSettings: updated });
+    res.json({
+      ok: true,
+      examSettings: getSanitizedExamSettings(),
+      aiStatus: getAiConfigStatus(updated.geminiApiKey),
+    });
   });
 
   app.post('/api/admin/students/reset-all', requireTeacherAuth, (_req, res) => {

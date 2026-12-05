@@ -36,6 +36,7 @@ import type {
   Language,
   LearningModule,
   LogSeverity,
+  RoadmapModuleSubmission,
   StoreData,
   StudentRecord,
 } from './types.ts';
@@ -303,6 +304,7 @@ function computeSyncVersions(data: StoreData, updatedAt = lastStoreUpdatedAt): S
           s.waktuSelesai,
           s.completedModules,
           s.moduleGrades,
+          s.moduleSubmissions,
         ]),
       ),
     ),
@@ -666,6 +668,7 @@ export function upsertStudent(input: {
 export function markStudentModuleCompleted(
   nis: string,
   moduleId: string,
+  submission?: Omit<RoadmapModuleSubmission, 'submittedAt'> & { submittedAt?: string },
 ): { completedModules: string[]; student: StudentRecord | null } {
   const store = ensureStoreLoaded();
   const cleanNis = nis.trim().toLowerCase();
@@ -679,13 +682,27 @@ export function markStudentModuleCompleted(
   }
   const existing = store.students[idx];
   const prev = Array.isArray(existing.completedModules) ? existing.completedModules : [];
-  if (prev.includes(cleanMod)) {
+  const nextCompleted = prev.includes(cleanMod) ? prev : [...prev, cleanMod];
+  const nextSubmissions = { ...(existing.moduleSubmissions ?? {}) };
+
+  if (submission && typeof submission.code === 'string') {
+    nextSubmissions[cleanMod] = {
+      code: submission.code.slice(0, 50_000),
+      output: typeof submission.output === 'string' ? submission.output.slice(0, 10_000) : undefined,
+      passedTests:
+        typeof submission.passedTests === 'number' ? Math.max(0, Math.round(submission.passedTests)) : undefined,
+      totalTests:
+        typeof submission.totalTests === 'number' ? Math.max(0, Math.round(submission.totalTests)) : undefined,
+      submittedAt: submission.submittedAt || new Date().toISOString(),
+    };
+  } else if (prev.includes(cleanMod)) {
     return { completedModules: prev, student: existing };
   }
-  const nextCompleted = [...prev, cleanMod];
+
   const updated: StudentRecord = {
     ...existing,
     completedModules: nextCompleted,
+    moduleSubmissions: nextSubmissions,
   };
   store.students[idx] = updated;
   persistStore(store);
@@ -788,6 +805,8 @@ export function resetStudentModules(nis: string): { completedModules: string[]; 
   const updated: StudentRecord = {
     ...existing,
     completedModules: [],
+    moduleGrades: {},
+    moduleSubmissions: {},
   };
   store.students[idx] = updated;
   persistStore(store);
@@ -1040,8 +1059,21 @@ export function getExamSettings(): ExamSettings {
   return ensureStoreLoaded().examSettings;
 }
 
-export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings {
+export function getSanitizedExamSettings(): ExamSettings {
+  const { geminiApiKey: _hiddenKey, ...safe } = ensureStoreLoaded().examSettings;
+  return safe;
+}
+
+export function updateExamSettings(
+  partial: Partial<ExamSettings> & { clearGeminiApiKey?: boolean },
+): ExamSettings {
   const store = ensureStoreLoaded();
+  const nextGeminiKey = partial.clearGeminiApiKey
+    ? undefined
+    : typeof partial.geminiApiKey === 'string' && partial.geminiApiKey.trim()
+      ? partial.geminiApiKey.trim().slice(0, 256)
+      : store.examSettings.geminiApiKey;
+
   store.examSettings = {
     schoolName:
       typeof partial.schoolName === 'string' && partial.schoolName.trim()
@@ -1083,6 +1115,7 @@ export function updateExamSettings(partial: Partial<ExamSettings>): ExamSettings
       typeof partial.allowDebugInExam === 'boolean'
         ? partial.allowDebugInExam
         : store.examSettings.allowDebugInExam,
+    geminiApiKey: nextGeminiKey,
   };
   persistStore(store);
   syncExamSettingsToFirestore(store.examSettings);

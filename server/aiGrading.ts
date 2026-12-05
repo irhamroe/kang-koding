@@ -1,0 +1,500 @@
+import { GoogleGenAI } from '@google/genai';
+import { runCode } from './compiler.ts';
+import type { Language, TestCase, TestCaseResult } from './types.ts';
+
+/**
+ * AI grading helper.
+ *
+ * Menggunakan Google Gemini untuk membantu guru mengoreksi hasil pekerjaan
+ * koding siswa (Ujian, Ulangan/Compiler, dan Tugas Roadmap) dan
+ * merekomendasikan nilai berdasarkan ketentuan soal.
+ * Jika GEMINI_API_KEY belum diisi atau layanan Gemini tidak terjangkau,
+ * sistem otomatis menjalankan evaluasi rubrik & kasus uji lokal agar guru
+ * tetap memperoleh rekomendasi nilai yang terukur.
+ *
+ * Hasil rekomendasi TIDAK otomatis disimpan — guru tetap memutuskan nilai akhir.
+ */
+
+export interface AiGradeCriterion {
+  label: string;
+  score: number;
+  maxScore: number;
+  note: string;
+}
+
+export interface AiGradeResult {
+  /** Nilai rekomendasi 0–100. */
+  score: number;
+  /** Ringkasan penilaian singkat. */
+  summary: string;
+  /** Kelebihan hasil pekerjaan siswa. */
+  strengths: string[];
+  /** Hal yang perlu diperbaiki / saran. */
+  improvements: string[];
+  /** Rincian nilai per kriteria. */
+  criteria: AiGradeCriterion[];
+  /** Nama model atau mesin penilai yang dipakai. */
+  model: string;
+  /** Sumber analisis: Gemini AI atau evaluator rubrik lokal. */
+  mode: 'gemini' | 'local';
+  /** Catatan tambahan jika menggunakan fallback lokal. */
+  warning?: string;
+}
+
+export interface AiGradeInput {
+  kategoriTugas?: 'ujian' | 'ulangan' | 'roadmap';
+  judul: string;
+  bahasa: string;
+  deskripsiSoal?: string;
+  instruksiSoal?: string[];
+  materiSoal?: string;
+  sampleInput?: string;
+  sampleOutput?: string;
+  testCases?: TestCase[];
+  testResults?: TestCaseResult[];
+  kodeSiswa: string;
+  outputSiswa?: string;
+  statusEksekusi?: string;
+  pelanggaran?: number;
+  kkm: number;
+  apiKeyOverride?: string;
+}
+
+const DEFAULT_MODEL = 'gemini-2.5-flash';
+
+export function resolveAiModel(): string {
+  const fromEnv = process.env.GEMINI_MODEL?.trim();
+  return fromEnv && fromEnv.length > 0 ? fromEnv : DEFAULT_MODEL;
+}
+
+export function resolveGeminiApiKey(apiKeyOverride?: string): string {
+  const envKey = process.env.GEMINI_API_KEY?.trim();
+  if (envKey) return envKey;
+  const overrideKey = apiKeyOverride?.trim();
+  return overrideKey || '';
+}
+
+export function getAiConfigStatus(apiKeyOverride?: string): {
+  configured: boolean;
+  source: 'env' | 'settings' | 'none';
+  model: string;
+} {
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    return { configured: true, source: 'env', model: resolveAiModel() };
+  }
+  if (apiKeyOverride?.trim()) {
+    return { configured: true, source: 'settings', model: resolveAiModel() };
+  }
+  return { configured: false, source: 'none', model: resolveAiModel() };
+}
+
+export function isAiGradingConfigured(apiKeyOverride?: string): boolean {
+  return Boolean(resolveGeminiApiKey(apiKeyOverride));
+}
+
+function clampScore(value: number): number {
+  if (Number.isNaN(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function normalizeLanguage(bahasa: string, kode: string): Language {
+  const low = bahasa.toLowerCase();
+  if (low === 'cpp' || low.includes('c++')) return 'cpp';
+  if (low === 'python' || low === 'py') return 'python';
+  if (kode.includes('#include') || kode.includes('std::') || kode.includes('int main(')) {
+    return 'cpp';
+  }
+  return 'python';
+}
+
+function buildPrompt(input: AiGradeInput, executedTests: TestCaseResult[]): string {
+  const kkm = Number.isFinite(input.kkm) ? input.kkm : 75;
+  const kategoriLabel =
+    input.kategoriTugas === 'ujian'
+      ? 'Ujian Terjadwal'
+      : input.kategoriTugas === 'roadmap'
+        ? 'Tugas Modul Roadmap Belajar'
+        : 'Ulangan / Praktik Compiler';
+
+  const testCasesBlock =
+    input.testCases && input.testCases.length > 0
+      ? input.testCases
+          .map(
+            (tc, i) =>
+              `  ${i + 1}. [${tc.label}]\n     input: ${JSON.stringify(tc.input)}\n     expected: ${JSON.stringify(tc.expectedOutput)}`,
+          )
+          .join('\n')
+      : '  (tidak ada kasus uji otomatis)';
+
+  const executedBlock =
+    executedTests.length > 0
+      ? executedTests
+          .map(
+            (tr, i) =>
+              `  ${i + 1}. [${tr.label}] -> ${tr.passed ? 'LULUS' : 'GAGAL'} | actual: ${JSON.stringify(tr.actualOutput)}${tr.error ? ` | error: ${tr.error}` : ''}`,
+          )
+          .join('\n')
+      : '  (belum dijalankan terhadap kasus uji di server)';
+
+  return `Anda adalah asisten penilai (AI) untuk membantu guru menilai hasil pekerjaan koding siswa.
+Tugas Anda: mengoreksi kode siswa dan MEMBERIKAN REKOMENDASI nilai 0–100 berdasarkan KETENTUAN SOAL di bawah ini.
+Jangan mengarang kriteria yang tidak ada di soal. Nilailah secara objektif, adil, dan konsisten.
+
+=== KETENTUAN SOAL ===
+Jenis Tugas: ${kategoriLabel}
+Judul: ${input.judul}
+Bahasa: ${input.bahasa}
+KKM (batas ketuntasan): ${kkm}
+Deskripsi / Tujuan Soal:
+${input.deskripsiSoal?.trim() || '(tidak tersedia)'}
+
+Instruksi / Ketentuan Tambahan:
+${input.instruksiSoal && input.instruksiSoal.length > 0 ? input.instruksiSoal.map((s, i) => `  ${i + 1}. ${s}`).join('\n') : '  (tidak ada instruksi tambahan)'}
+
+${input.materiSoal?.trim() ? `Ringkasan Materi Terkait:\n${input.materiSoal.trim().slice(0, 1200)}\n` : ''}Contoh input: ${JSON.stringify(input.sampleInput ?? '')}
+Contoh output: ${JSON.stringify(input.sampleOutput ?? '')}
+
+Kasus uji soal:
+${testCasesBlock}
+
+Hasil eksekusi kasus uji otomatis saat penilaian:
+${executedBlock}
+
+=== HASIL PEKERJAAN SISWA ===
+Status eksekusi terakhir: ${input.statusEksekusi?.trim() || 'Belum Dijalankan'}
+Jumlah pelanggaran disiplin sesi: ${input.pelanggaran ?? 0}
+
+--- Kode siswa (${input.bahasa}) ---
+"""
+${input.kodeSiswa}
+"""
+
+--- Output eksekusi siswa ---
+"""
+${(input.outputSiswa ?? '').slice(0, 4000) || '(belum ada output)'}
+"""
+
+=== FORMAT JAWABAN ===
+Balas HANYA dengan objek JSON valid (tanpa teks lain, tanpa markdown) dengan struktur:
+{
+  "score": <angka 0–100>,
+  "summary": "<ringkasan penilaian singkat, 1–2 kalimat>",
+  "strengths": ["<kelebihan 1>", "<kelebihan 2>"],
+  "improvements": ["<saran perbaikan 1>", "<saran perbaikan 2>"],
+  "criteria": [
+    { "label": "<nama kriteria sesuai soal>", "score": <angka>, "maxScore": <angka>, "note": "<catatan singkat>" }
+  ]
+}
+Gunakan bahasa Indonesia yang sopan dan membangun.`;
+}
+
+function extractJson(text: string): unknown {
+  const trimmed = text.trim();
+  const withoutFence = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(withoutFence);
+  } catch {
+    const start = withoutFence.indexOf('{');
+    const end = withoutFence.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(withoutFence.slice(start, end + 1));
+    }
+    throw new Error('Respons AI tidak berupa JSON yang valid.');
+  }
+}
+
+function normalizeCriteria(raw: unknown): AiGradeCriterion[] {
+  if (!Array.isArray(raw)) return [];
+  const result: AiGradeCriterion[] = [];
+  for (let i = 0; i < Math.min(raw.length, 12); i++) {
+    const item = raw[i] as Record<string, unknown> | null;
+    if (!item || typeof item !== 'object') continue;
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 120) : '';
+    if (!label) continue;
+    const maxScore =
+      typeof item.maxScore === 'number' && item.maxScore > 0 ? item.maxScore : 100;
+    const score =
+      typeof item.score === 'number' ? Math.max(0, Math.min(maxScore, item.score)) : 0;
+    const note = typeof item.note === 'string' ? item.note.trim().slice(0, 400) : '';
+    result.push({ label, score, maxScore, note });
+  }
+  return result;
+}
+
+function normalizeStringList(raw: unknown, maxItems = 8): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .slice(0, maxItems)
+    .map((v) => v.trim().slice(0, 500));
+}
+
+function buildLocalFallbackEvaluation(
+  input: AiGradeInput,
+  executedTests: TestCaseResult[],
+  warning?: string,
+): AiGradeResult {
+  const code = input.kodeSiswa.trim();
+  const nonEmptyLines = code
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#') && !l.startsWith('//'));
+  const lang = normalizeLanguage(input.bahasa, code);
+  const fullRulesText = `${input.judul} ${input.deskripsiSoal ?? ''} ${(input.instruksiSoal ?? []).join(' ')}`.toLowerCase();
+
+  const strengths: string[] = [];
+  const improvements: string[] = [];
+  const criteria: AiGradeCriterion[] = [];
+
+  // 1. Ketepatan Output / Kasus Uji (bobot 60 jika ada test case, atau 50 jika tanpa test case)
+  const hasTests = executedTests.length > 0;
+  let correctnessScore = 0;
+  const correctnessMax = 60;
+
+  if (hasTests) {
+    const passed = executedTests.filter((t) => t.passed).length;
+    correctnessScore = Math.round((passed / executedTests.length) * correctnessMax);
+    criteria.push({
+      label: 'Kebenaran Output & Kasus Uji',
+      score: correctnessScore,
+      maxScore: correctnessMax,
+      note: `Lulus ${passed} dari ${executedTests.length} kasus uji otomatis.`,
+    });
+    if (passed === executedTests.length) {
+      strengths.push(`Seluruh ${executedTests.length} kasus uji soal terpenuhi dengan tepat.`);
+    } else if (passed > 0) {
+      strengths.push(`Sebagian kasus uji (${passed}/${executedTests.length}) sudah menghasilkan output benar.`);
+      improvements.push(`Periksa kembali ${executedTests.length - passed} kasus uji yang masih gagal agar sesuai format expected output.`);
+    } else {
+      improvements.push('Output program belum sesuai dengan kasus uji soal; cek logika perhitungan dan format print().');
+    }
+  } else {
+    const statusOk = input.statusEksekusi === 'Sukses';
+    const hasOutput = Boolean(input.outputSiswa && input.outputSiswa.trim().length > 0);
+    const hasExpectedSample = Boolean(input.sampleOutput && input.sampleOutput.trim().length > 0);
+    const sampleMatched =
+      hasExpectedSample &&
+      hasOutput &&
+      input.outputSiswa!.trim().includes(input.sampleOutput!.trim());
+
+    if (sampleMatched) {
+      correctnessScore = 58;
+      strengths.push('Output siswa sesuai dengan contoh output yang diminta soal.');
+    } else if (statusOk && hasOutput) {
+      correctnessScore = 46;
+      strengths.push('Program berhasil dieksekusi tanpa error dan menghasilkan output.');
+    } else if (input.statusEksekusi === 'Error') {
+      correctnessScore = 15;
+      improvements.push('Program masih mengalami error saat dijalankan; perbaiki sintaks atau runtime error terlebih dahulu.');
+    } else {
+      correctnessScore = nonEmptyLines.length >= 2 ? 32 : 15;
+      improvements.push('Belum ada bukti hasil eksekusi yang lengkap; verifikasi output terhadap ketentuan soal.');
+    }
+    criteria.push({
+      label: 'Kesesuaian Eksekusi & Output Soal',
+      score: correctnessScore,
+      maxScore: correctnessMax,
+      note: sampleMatched
+        ? 'Output cocok dengan contoh output soal.'
+        : statusOk
+          ? 'Berjalan sukses (soal ini tidak memiliki kasus uji otomatis terstruktur).'
+          : `Status eksekusi terakhir: ${input.statusEksekusi || 'Belum Dijalankan'}.`,
+    });
+  }
+
+  // 2. Kesesuaian Konstruksi Kode dengan Ketentuan Soal (bobot 25)
+  const rulesMax = 25;
+  let rulesScore = 0;
+  const matchedConstructs: string[] = [];
+  const missingConstructs: string[] = [];
+
+  const usesInput = lang === 'python' ? /\binput\s*\(/.test(code) : /\b(cin|getline)\b/.test(code);
+  const usesOutput = lang === 'python' ? /\bprint\s*\(/.test(code) : /\b(cout|printf)\b/.test(code);
+  const usesCond = lang === 'python' ? /\b(if|elif|else)\b/.test(code) : /\bif\s*\(/.test(code);
+  const usesLoop = lang === 'python' ? /\b(for|while)\b/.test(code) : /\b(for|while)\s*\(/.test(code);
+  const usesFunc = lang === 'python' ? /\bdef\s+\w+\s*\(/.test(code) : /\w+\s+\w+\s*\([^)]*\)\s*\{/.test(code);
+  const usesList = lang === 'python' ? /\[.*\]|\blist\b|\.append\(/.test(code) : /\[.*\]|vector\s*</.test(code);
+
+  const needsInput = Boolean(input.sampleInput?.trim()) || /\binput\b|baca\b|masukkan\b/.test(fullRulesText);
+  const needsCond = /percabangan|if|elif|kondisi|predikat|kelulusan/.test(fullRulesText);
+  const needsLoop = /perulangan|loop|for|while|deret|jumlahkan/.test(fullRulesText);
+  const needsFunc = /fungsi|def\s|rekursi|faktorial|prosedur/.test(fullRulesText);
+  const needsList = /list|daftar|array|rata-rata|statistik/.test(fullRulesText);
+
+  let checksTotal = 1;
+  let checksPassed = usesOutput ? 1 : 0;
+  if (usesOutput) matchedConstructs.push('output');
+  else missingConstructs.push('perintah cetak output');
+
+  if (needsInput) {
+    checksTotal++;
+    if (usesInput) {
+      checksPassed++;
+      matchedConstructs.push('pembacaan input');
+    } else {
+      missingConstructs.push('pembacaan input dinamis');
+    }
+  }
+  if (needsCond) {
+    checksTotal++;
+    if (usesCond) {
+      checksPassed++;
+      matchedConstructs.push('percabangan if/else');
+    } else {
+      missingConstructs.push('struktur percabangan (if/elif/else)');
+    }
+  }
+  if (needsLoop) {
+    checksTotal++;
+    if (usesLoop) {
+      checksPassed++;
+      matchedConstructs.push('perulangan');
+    } else {
+      missingConstructs.push('struktur perulangan (for/while)');
+    }
+  }
+  if (needsFunc) {
+    checksTotal++;
+    if (usesFunc) {
+      checksPassed++;
+      matchedConstructs.push('definisi fungsi');
+    } else {
+      missingConstructs.push('definisi fungsi (def)');
+    }
+  }
+  if (needsList) {
+    checksTotal++;
+    if (usesList) {
+      checksPassed++;
+      matchedConstructs.push('struktur list/koleksi');
+    } else {
+      missingConstructs.push('penggunaan list/array');
+    }
+  }
+
+  rulesScore = Math.round((checksPassed / checksTotal) * rulesMax);
+  criteria.push({
+    label: 'Kesesuaian Struktur & Ketentuan Soal',
+    score: rulesScore,
+    maxScore: rulesMax,
+    note:
+      missingConstructs.length === 0
+        ? `Menggunakan komponen yang sesuai (${matchedConstructs.join(', ')}).`
+        : `Perlu melengkapi: ${missingConstructs.join(', ')}.`,
+  });
+  if (matchedConstructs.length > 0 && missingConstructs.length === 0) {
+    strengths.push(`Struktur program sudah menerapkan ketentuan utama soal (${matchedConstructs.join(', ')}).`);
+  }
+  if (missingConstructs.length > 0) {
+    improvements.push(`Pastikan implementasi mencakup ${missingConstructs.join(', ')} sesuai instruksi soal.`);
+  }
+
+  // 3. Kerapihan & Kedisiplinan Sesi (bobot 15)
+  const qualityMax = 15;
+  let qualityScore = nonEmptyLines.length >= 2 ? 15 : nonEmptyLines.length === 1 ? 10 : 0;
+  const penalty = Math.min(10, (input.pelanggaran ?? 0) * 3);
+  qualityScore = Math.max(0, qualityScore - penalty);
+  criteria.push({
+    label: 'Kelengkapan Kode & Disiplin Sesi',
+    score: qualityScore,
+    maxScore: qualityMax,
+    note:
+      (input.pelanggaran ?? 0) > 0
+        ? `Terdapat ${input.pelanggaran} catatan pelanggaran sesi.`
+        : 'Kode tertulis rapi dan tanpa pelanggaran disiplin.',
+  });
+  if ((input.pelanggaran ?? 0) > 0) {
+    improvements.push(`Pertimbangkan catatan ${input.pelanggaran} pelanggaran sesi saat menetapkan nilai akhir.`);
+  }
+
+  const finalScore = clampScore(correctnessScore + rulesScore + qualityScore);
+  const statusKkm = finalScore >= (input.kkm || 75) ? 'mencapai KKM' : 'masih di bawah KKM';
+  const summary = hasTests
+    ? `Evaluasi otomatis merekomendasikan nilai ${finalScore} (${statusKkm}) berdasarkan kelulusan ${executedTests.filter((t) => t.passed).length}/${executedTests.length} kasus uji dan kesesuaian struktur kode dengan ketentuan soal.`
+    : `Evaluasi otomatis merekomendasikan nilai ${finalScore} (${statusKkm}) berdasarkan kelengkapan kode, kesesuaian ketentuan soal, dan hasil eksekusi.`;
+
+  return {
+    score: finalScore,
+    summary,
+    strengths: strengths.slice(0, 4),
+    improvements: improvements.slice(0, 4),
+    criteria,
+    model: 'rubrik-uji-otomatis',
+    mode: 'local',
+    warning,
+  };
+}
+
+export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResult> {
+  if (!input.kodeSiswa || !input.kodeSiswa.trim()) {
+    throw new Error('Kode siswa kosong sehingga tidak dapat dinilai.');
+  }
+
+  const lang = normalizeLanguage(input.bahasa, input.kodeSiswa);
+  let executedTests: TestCaseResult[] = Array.isArray(input.testResults) ? input.testResults : [];
+
+  if (
+    executedTests.length === 0 &&
+    Array.isArray(input.testCases) &&
+    input.testCases.length > 0 &&
+    !process.env.VERCEL
+  ) {
+    try {
+      const testRun = await runCode(lang, input.kodeSiswa, '', input.testCases);
+      if (Array.isArray(testRun.testResults)) {
+        executedTests = testRun.testResults;
+      }
+    } catch {
+      // Abaikan jika compiler lokal gagal sementara; lanjutkan analisis kode
+    }
+  }
+
+  const apiKey = resolveGeminiApiKey(input.apiKeyOverride);
+  if (!apiKey) {
+    return buildLocalFallbackEvaluation(
+      input,
+      executedTests,
+      'API Key Gemini belum diisi — menggunakan evaluator rubrik & kasus uji otomatis. Isi GEMINI_API_KEY di .env atau Pengaturan Admin untuk analisis Gemini AI mendalam.',
+    );
+  }
+
+  const model = resolveAiModel();
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model,
+      contents: buildPrompt(input, executedTests),
+      config: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+      },
+    });
+
+    const text = response.text;
+    if (!text || !text.trim()) {
+      throw new Error('Model AI tidak mengembalikan hasil.');
+    }
+
+    const parsed = extractJson(text) as Record<string, unknown>;
+    const score = clampScore(typeof parsed.score === 'number' ? parsed.score : Number(parsed.score));
+    const summary =
+      typeof parsed.summary === 'string' && parsed.summary.trim()
+        ? parsed.summary.trim().slice(0, 1200)
+        : 'Tidak ada ringkasan dari AI.';
+    const strengths = normalizeStringList(parsed.strengths);
+    const improvements = normalizeStringList(parsed.improvements);
+    const criteria = normalizeCriteria(parsed.criteria);
+
+    return { score, summary, strengths, improvements, criteria, model, mode: 'gemini' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return buildLocalFallbackEvaluation(
+      input,
+      executedTests,
+      `Gemini AI sedang tidak dapat dijangkau (${msg.slice(0, 120)}) — menampilkan rekomendasi evaluator rubrik & kasus uji otomatis.`,
+    );
+  }
+}

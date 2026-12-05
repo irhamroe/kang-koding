@@ -10,6 +10,14 @@ export type ExamStatus =
 
 export type LogSeverity = 'normal' | 'warning' | 'critical';
 
+export interface RoadmapModuleSubmission {
+  code: string;
+  output?: string;
+  passedTests?: number;
+  totalTests?: number;
+  submittedAt: string;
+}
+
 export interface StudentRecord {
   nis: string;
   nama: string;
@@ -23,6 +31,7 @@ export interface StudentRecord {
   kodeTerakhir?: string;
   completedModules?: string[];
   moduleGrades?: Record<string, number>;
+  moduleSubmissions?: Record<string, RoadmapModuleSubmission>;
 }
 
 export interface ActivityLogEntry {
@@ -207,6 +216,7 @@ export interface RoadmapProgressEntry {
   status: ExamStatus;
   nilai: number | null;
   moduleGrades?: Record<string, number | null>;
+  moduleSubmissions?: Record<string, RoadmapModuleSubmission>;
 }
 
 export interface CodeSubmission {

@@ -59,6 +59,7 @@ import {
   useRealtimeSync,
   useRealtimeSyncStatus,
 } from '../utils/realtimeSync';
+import AiGradingPanel, { type AiGradeRecommendation } from './AiGradingPanel';
 import UiPreviewPanel from './UiPreviewPanel';
 
 interface AdminDashboardProps {
@@ -236,6 +237,33 @@ export default function AdminDashboard({
   const [testRunUiUpdating, setTestRunUiUpdating] = useState(false);
   const [testRunStatusDetail, setTestRunStatusDetail] = useState('');
 
+  // AI-assisted grading recommendation state
+  const [aiGradeLoading, setAiGradeLoading] = useState(false);
+  const [aiRecommendation, setAiRecommendation] = useState<AiGradeRecommendation | null>(null);
+  const [aiGradeError, setAiGradeError] = useState<string | null>(null);
+
+  // AI-assisted grading for scheduled exam (inspectingStudent)
+  const [examAiLoading, setExamAiLoading] = useState(false);
+  const [examAiRec, setExamAiRec] = useState<AiGradeRecommendation | null>(null);
+  const [examAiError, setExamAiError] = useState<string | null>(null);
+  const [applyingExamAiGrade, setApplyingExamAiGrade] = useState(false);
+
+  // AI-assisted grading for roadmap module (inspectingRoadmapStudent)
+  const [inspectingRoadmapModuleId, setInspectingRoadmapModuleId] = useState<string | null>(null);
+  const [roadmapManualCode, setRoadmapManualCode] = useState('');
+  const [roadmapAiLoading, setRoadmapAiLoading] = useState(false);
+  const [roadmapAiRec, setRoadmapAiRec] = useState<AiGradeRecommendation | null>(null);
+  const [roadmapAiError, setRoadmapAiError] = useState<string | null>(null);
+
+  // Server AI configuration status
+  const [aiStatus, setAiStatus] = useState<{
+    configured: boolean;
+    source: 'env' | 'settings' | 'none';
+    model: string;
+  }>({ configured: false, source: 'none', model: 'gemini-2.5-flash' });
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
+  const [savingAiKey, setSavingAiKey] = useState(false);
+
   const testSessionIdRef = useRef<string | null>(null);
   const testEventSourceRef = useRef<EventSource | null>(null);
   const testBrowserRunnerRef = useRef<BrowserPythonController | null>(null);
@@ -328,6 +356,9 @@ export default function AdminDashboard({
         setLearningModules(Array.isArray(data.learningModules) ? data.learningModules : []);
         if (data.examSettings && includeSettings) {
           setSettings(data.examSettings);
+        }
+        if (data.aiStatus) {
+          setAiStatus(data.aiStatus);
         }
       } catch {
         if (!silent) {
@@ -739,6 +770,9 @@ export default function AdminDashboard({
   const handleCloseInspectSubmission = () => {
     void resetTestRunState();
     setInspectingSubmission(null);
+    setAiRecommendation(null);
+    setAiGradeError(null);
+    setAiGradeLoading(false);
   };
 
   const handleOpenInspectSubmission = (sub: CodeSubmission) => {
@@ -747,6 +781,154 @@ export default function AdminDashboard({
     setSubScoreInput(sub.nilaiGuru !== null ? String(sub.nilaiGuru) : '');
     setSubNoteInput(sub.catatanGuru ?? '');
     setCopiedSubCode(false);
+    setAiRecommendation(null);
+    setAiGradeError(null);
+    setAiGradeLoading(false);
+  };
+
+  const handleRequestAiGrade = async () => {
+    if (!token || !inspectingSubmission) return;
+    setAiGradeLoading(true);
+    setAiGradeError(null);
+    setAiRecommendation(null);
+    try {
+      const resp = await fetch(
+        `/api/admin/submissions/${encodeURIComponent(inspectingSubmission.id)}/ai-grade`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+        },
+      );
+      const data = await resp.json();
+      if (!resp.ok) {
+        setAiGradeError(data.error || 'Gagal mendapatkan rekomendasi nilai dari AI.');
+        return;
+      }
+      setAiRecommendation(data.recommendation as AiGradeRecommendation);
+    } catch {
+      setAiGradeError('Gagal menghubungi server saat meminta rekomendasi nilai AI.');
+    } finally {
+      setAiGradeLoading(false);
+    }
+  };
+
+  const handleApplyAiRecommendation = () => {
+    if (!aiRecommendation) return;
+    setSubScoreInput(String(aiRecommendation.score));
+    if (aiRecommendation.summary.trim()) {
+      setSubNoteInput(`[AI] ${aiRecommendation.summary.trim()}`);
+    }
+  };
+
+  const handleOpenInspectStudentExam = (student: StudentRecord) => {
+    setInspectingStudent(student);
+    setExamAiRec(null);
+    setExamAiError(null);
+    setExamAiLoading(false);
+  };
+
+  const handleRequestExamAiGrade = async () => {
+    if (!token || !inspectingStudent) return;
+    setExamAiLoading(true);
+    setExamAiError(null);
+    setExamAiRec(null);
+    try {
+      const resp = await fetch(
+        `/api/admin/students/${encodeURIComponent(inspectingStudent.nis)}/ai-grade`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ code: inspectingStudent.kodeTerakhir }),
+        },
+      );
+      const data = await resp.json();
+      if (!resp.ok) {
+        setExamAiError(data.error || 'Gagal mendapatkan rekomendasi nilai AI.');
+        return;
+      }
+      setExamAiRec(data.recommendation as AiGradeRecommendation);
+    } catch {
+      setExamAiError('Gagal menghubungi server saat meminta rekomendasi nilai AI.');
+    } finally {
+      setExamAiLoading(false);
+    }
+  };
+
+  const handleApplyExamAiGrade = async () => {
+    if (!token || !inspectingStudent || !examAiRec) return;
+    setApplyingExamAiGrade(true);
+    try {
+      const resp = await fetch(`/api/students/${encodeURIComponent(inspectingStudent.nis)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ nilai: examAiRec.score }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setExamAiError(data.error || 'Gagal menyimpan nilai ujian siswa.');
+        return;
+      }
+      if (data.student) {
+        setStudents((prev) => prev.map((s) => (s.nis === data.student.nis ? data.student : s)));
+        setInspectingStudent(data.student as StudentRecord);
+      }
+      setBanner({
+        type: 'success',
+        text: `Nilai ujian ${inspectingStudent.nama} disimpan ke ${examAiRec.score} sesuai rekomendasi AI.`,
+      });
+    } catch {
+      setExamAiError('Gagal menghubungi server saat menyimpan nilai ujian.');
+    } finally {
+      setApplyingExamAiGrade(false);
+    }
+  };
+
+  const handleSelectRoadmapAiModule = (student: RoadmapProgressEntry, modId: string) => {
+    if (inspectingRoadmapModuleId === modId) {
+      setInspectingRoadmapModuleId(null);
+      setRoadmapAiRec(null);
+      setRoadmapAiError(null);
+      return;
+    }
+    setInspectingRoadmapModuleId(modId);
+    setRoadmapManualCode(student.moduleSubmissions?.[modId]?.code ?? '');
+    setRoadmapAiRec(null);
+    setRoadmapAiError(null);
+  };
+
+  const handleRequestRoadmapAiGrade = async (mod: LearningModule) => {
+    if (!token || !inspectingRoadmapStudent) return;
+    setRoadmapAiLoading(true);
+    setRoadmapAiError(null);
+    setRoadmapAiRec(null);
+    try {
+      const resp = await fetch('/api/admin/learning/ai-grade', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          nis: inspectingRoadmapStudent.nis,
+          moduleId: mod.id,
+          code: roadmapManualCode,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setRoadmapAiError(data.error || 'Gagal mendapatkan rekomendasi nilai AI untuk modul.');
+        return;
+      }
+      setRoadmapAiRec(data.recommendation as AiGradeRecommendation);
+    } catch {
+      setRoadmapAiError('Gagal menghubungi server saat menganalisis modul dengan AI.');
+    } finally {
+      setRoadmapAiLoading(false);
+    }
+  };
+
+  const handleApplyRoadmapAiGrade = async (mod: LearningModule) => {
+    if (!inspectingRoadmapStudent || !roadmapAiRec) return;
+    const key = `${inspectingRoadmapStudent.nis}:${mod.id}`;
+    setModuleGradeInput((prev) => ({ ...prev, [key]: String(roadmapAiRec.score) }));
+    await handleSaveModuleGrade(inspectingRoadmapStudent.nis, mod.id, mod.title, roadmapAiRec.score);
   };
 
   const inspectingViolationLogs = useMemo(() => {
@@ -1332,11 +1514,16 @@ export default function AdminDashboard({
     [token],
   );
 
-  const handleSaveModuleGrade = async (nis: string, moduleId: string, moduleTitle: string) => {
+  const handleSaveModuleGrade = async (
+    nis: string,
+    moduleId: string,
+    moduleTitle: string,
+    gradeOverride?: number | null,
+  ) => {
     if (!token) return;
     const key = `${nis}:${moduleId}`;
-    const raw = moduleGradeInput[key];
-    const grade = raw.trim() === '' ? null : Number(raw);
+    const raw = moduleGradeInput[key] ?? '';
+    const grade = gradeOverride !== undefined ? gradeOverride : raw.trim() === '' ? null : Number(raw);
     if (grade !== null && (Number.isNaN(grade) || grade < 0 || grade > 100)) {
       setBanner({ type: 'error', text: 'Nilai harus berupa angka antara 0 sampai 100.' });
       return;
@@ -1438,12 +1625,55 @@ export default function AdminDashboard({
         return;
       }
       setSettings(data.examSettings);
+      if (data.aiStatus) {
+        setAiStatus(data.aiStatus);
+      }
       setBanner({ type: 'success', text: 'Pengaturan sekolah, KKM, dan keamanan ujian tersimpan.' });
       onConfigUpdated();
     } catch {
       setBanner({ type: 'error', text: 'Gagal menghubungi server.' });
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSaveGeminiApiKey = async (clear = false) => {
+    if (!token) return;
+    if (!clear && !geminiApiKeyInput.trim()) {
+      setBanner({ type: 'error', text: 'Masukkan Gemini API Key terlebih dahulu.' });
+      return;
+    }
+    setSavingAiKey(true);
+    setBanner(null);
+    try {
+      const resp = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify(
+          clear
+            ? { clearGeminiApiKey: true }
+            : { geminiApiKey: geminiApiKeyInput.trim() },
+        ),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setBanner({ type: 'error', text: data.error || 'Gagal menyimpan konfigurasi AI.' });
+        return;
+      }
+      setGeminiApiKeyInput('');
+      if (data.aiStatus) {
+        setAiStatus(data.aiStatus);
+      }
+      setBanner({
+        type: 'success',
+        text: clear
+          ? 'API Key Gemini dari pengaturan telah dihapus.'
+          : 'API Key Gemini AI berhasil disimpan dan siap digunakan untuk koreksi otomatis.',
+      });
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal menghubungi server saat menyimpan kunci AI.' });
+    } finally {
+      setSavingAiKey(false);
     }
   };
 
@@ -3429,7 +3659,21 @@ export default function AdminDashboard({
                         <td className="px-4 py-3 text-right font-mono text-xs text-slate-600">{lastTitle}</td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center gap-1">
-                            <button type="button" onClick={() => setInspectingRoadmapStudent(p)} disabled={roadmapLoading} className="rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800" title="Detail modul"><Route className="h-4 w-4" aria-hidden="true" /></button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectingRoadmapStudent(p);
+                                setInspectingRoadmapModuleId(null);
+                                setRoadmapManualCode('');
+                                setRoadmapAiRec(null);
+                                setRoadmapAiError(null);
+                              }}
+                              disabled={roadmapLoading}
+                              className="rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800"
+                              title="Detail modul"
+                            >
+                              <Route className="h-4 w-4" aria-hidden="true" />
+                            </button>
                             <button type="button" onClick={() => handleResetRoadmapModules(p.nis, p.nama)} disabled={roadmapLoading || roadmapActionLoading[p.nis]} className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-800" title="Reset progres"><RotateCcw className="h-4 w-4" aria-hidden="true" /></button>
                           </div>
                         </td>
@@ -3472,17 +3716,33 @@ export default function AdminDashboard({
                       <tr>
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600">Modul</th>
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Selesai</th>
-                        <th className="px-4 py-3 text-xs font-semibold text-slate-600">Aksi Admin</th>
                         <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Nilai</th>
+                        <th className="px-4 py-3 text-xs font-semibold text-slate-600 text-right">Aksi &amp; Koreksi AI</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {sortedLearningModules.map((mod) => {
                         const done = inspectingRoadmapStudent.completedModules.includes(mod.id);
+                        const hasCode = Boolean(inspectingRoadmapStudent.moduleSubmissions?.[mod.id]?.code);
+                        const isInspectingMod = inspectingRoadmapModuleId === mod.id;
                         return (
-                          <tr key={mod.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-3"><div className="font-medium text-slate-900">{mod.title}</div><div className="text-[11px] text-slate-500">{mod.topic} · {mod.duration}</div></td>
-                            <td className="px-4 py-3 text-right"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{done ? 'Selesai' : 'Belum'}</span></td>
+                          <tr key={mod.id} className={isInspectingMod ? 'bg-violet-50/40' : 'hover:bg-slate-50'}>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-slate-900">{mod.title}</div>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                <span>{mod.topic} · {mod.duration}</span>
+                                {hasCode && (
+                                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                    Kode Tersimpan
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                                {done ? 'Selesai' : 'Belum'}
+                              </span>
+                            </td>
                             <td className="px-4 py-3 text-right">
                               {done ? (
                                 <div className="inline-flex items-center gap-1.5">
@@ -3508,13 +3768,102 @@ export default function AdminDashboard({
                                 <span className="text-xs text-slate-400">–</span>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right"><button type="button" onClick={() => handleToggleRoadmapModule(inspectingRoadmapStudent.nis, mod.id, mod.title, done)} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${done ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>{done ? 'Buka Kembali' : 'Tandai Selesai'}</button></td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectRoadmapAiModule(inspectingRoadmapStudent, mod.id)}
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                    isInspectingMod
+                                      ? 'bg-violet-600 text-white'
+                                      : 'border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100'
+                                  }`}
+                                  title="Lihat kode siswa & koreksi dengan AI"
+                                >
+                                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{isInspectingMod ? 'Tutup AI' : 'Kode & AI'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleRoadmapModule(inspectingRoadmapStudent.nis, mod.id, mod.title, done)}
+                                  disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]}
+                                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${done ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
+                                >
+                                  {done ? 'Buka Kembali' : 'Tandai Selesai'}
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
+
+                {inspectingRoadmapModuleId && (() => {
+                  const selectedMod = sortedLearningModules.find((m) => m.id === inspectingRoadmapModuleId);
+                  if (!selectedMod) return null;
+                  const savedSub = inspectingRoadmapStudent.moduleSubmissions?.[selectedMod.id];
+                  return (
+                    <div className="mt-4 space-y-3 rounded-xl border border-violet-200 bg-slate-50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-900">
+                            Koreksi Tugas Roadmap: {selectedMod.title}
+                          </h5>
+                          <p className="text-[11px] text-slate-600">
+                            Ketentuan: {selectedMod.objective || selectedMod.description}
+                          </p>
+                        </div>
+                        {savedSub && (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            {savedSub.totalTests ? `Lulus ${savedSub.passedTests ?? 0}/${savedSub.totalTests} uji` : 'Terkirim'}{' '}
+                            · {new Date(savedSub.submittedAt).toLocaleString('id-ID')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          {savedSub
+                            ? 'Kode Jawaban Siswa (dapat disesuaikan sebelum analisis jika perlu)'
+                            : 'Belum ada kode tersimpan otomatis untuk modul ini — tempel kode siswa di bawah untuk dianalisis AI'}
+                        </label>
+                        <textarea
+                          rows={6}
+                          value={roadmapManualCode}
+                          onChange={(e) => setRoadmapManualCode(e.target.value)}
+                          placeholder="# Kode Python siswa untuk modul ini..."
+                          className="w-full rounded-lg border border-slate-300 bg-[#0F172A] p-3 font-mono text-xs text-slate-100 focus:border-violet-500 focus:outline-none"
+                        />
+                      </div>
+
+                      {savedSub?.output && (
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                          <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                            Output Eksekusi Tersimpan
+                          </p>
+                          <pre className="mt-1 max-h-24 overflow-auto font-mono text-[11px] text-slate-700 whitespace-pre-wrap">
+                            {savedSub.output}
+                          </pre>
+                        </div>
+                      )}
+
+                      <AiGradingPanel
+                        title={`Rekomendasi Nilai AI — ${selectedMod.title}`}
+                        description="AI akan memeriksa kode tugas roadmap terhadap tujuan soal, petunjuk, dan kasus uji modul ini."
+                        kkm={settings.kkm}
+                        loading={roadmapAiLoading}
+                        error={roadmapAiError}
+                        recommendation={roadmapAiRec}
+                        onAnalyze={() => void handleRequestRoadmapAiGrade(selectedMod)}
+                        onApply={() => void handleApplyRoadmapAiGrade(selectedMod)}
+                        applyLabel="Terapkan & Simpan Nilai"
+                        applying={Boolean(savingModuleGrade[`${inspectingRoadmapStudent.nis}:${selectedMod.id}`])}
+                      />
+                    </div>
+                  );
+                })()}
 
                 <div className="mt-4 flex items-center gap-2">
                   <button type="button" onClick={() => { handleResetRoadmapModules(inspectingRoadmapStudent.nis, inspectingRoadmapStudent.nama); setInspectingRoadmapStudent(null); }} disabled={roadmapActionLoading[inspectingRoadmapStudent.nis]} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-60"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /><span>Reset Semua Progres</span></button>
@@ -3932,11 +4281,11 @@ export default function AdminDashboard({
                           {s.kodeTerakhir ? (
                             <button
                               type="button"
-                              onClick={() => setInspectingStudent(s)}
+                              onClick={() => handleOpenInspectStudentExam(s)}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
                               <Code2 className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                              <span>Lihat Kode</span>
+                              <span>Lihat Kode &amp; AI</span>
                             </button>
                           ) : (
                             <span className="text-xs text-slate-400">Belum ada</span>
@@ -3956,23 +4305,24 @@ export default function AdminDashboard({
               </table>
             </div>
 
-            {/* Code Inspection Modal */}
+            {/* Code Inspection & AI Grading Modal */}
             {inspectingStudent && (
               <div
                 className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
                 role="dialog"
                 aria-modal="true"
               >
-                <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
                   <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">
-                        Jawaban Kode — {inspectingStudent.nama}
+                        Jawaban Ujian — {inspectingStudent.nama}
                       </h3>
                       <p className="text-xs text-slate-500">
                         NIS {inspectingStudent.nis} · {inspectingStudent.kelas} ·{' '}
+                        {inspectingStudent.paketUjian || 'Ujian Pemrograman'} ·{' '}
                         {inspectingStudent.bahasa === 'cpp' ? 'C++ 17' : 'Python 3'} · Nilai:{' '}
-                        {inspectingStudent.nilai ?? '-'}
+                        <strong className="text-slate-800">{inspectingStudent.nilai ?? '-'}</strong>
                       </p>
                     </div>
                     <button
@@ -3983,10 +4333,23 @@ export default function AdminDashboard({
                       <X className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
-                  <div className="p-5">
-                    <pre className="max-h-96 overflow-auto rounded-lg bg-[#0F172A] p-4 font-mono text-xs leading-relaxed text-slate-100 whitespace-pre-wrap">
+                  <div className="space-y-4 overflow-y-auto p-5">
+                    <pre className="max-h-72 overflow-auto rounded-lg bg-[#0F172A] p-4 font-mono text-xs leading-relaxed text-slate-100 whitespace-pre-wrap">
                       {inspectingStudent.kodeTerakhir}
                     </pre>
+
+                    <AiGradingPanel
+                      title="Rekomendasi Nilai AI (Ujian)"
+                      description="Minta AI menilai kode jawaban ujian siswa berdasarkan deskripsi, instruksi, dan kasus uji paket soal terkait."
+                      kkm={settings.kkm}
+                      loading={examAiLoading}
+                      error={examAiError}
+                      recommendation={examAiRec}
+                      onAnalyze={() => void handleRequestExamAiGrade()}
+                      onApply={() => void handleApplyExamAiGrade()}
+                      applyLabel="Terapkan & Simpan Nilai"
+                      applying={applyingExamAiGrade}
+                    />
                   </div>
                 </div>
               </div>
@@ -4715,6 +5078,65 @@ export default function AdminDashboard({
                 </div>
               </form>
             )}
+
+            {/* AI Assistant Configuration Card */}
+            <div className="space-y-4 rounded-xl border border-violet-200 bg-white p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-slate-900">
+                  <Sparkles className="h-4 w-4 text-violet-600" aria-hidden="true" />
+                  <h3 className="text-sm font-bold">Konfigurasi Asisten Penilai AI (Gemini)</h3>
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    aiStatus.configured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {aiStatus.configured
+                    ? `Gemini AI Aktif (${aiStatus.source === 'env' ? 'Env Server' : 'Pengaturan'} · ${aiStatus.model})`
+                    : 'Mode Rubrik & Kasus Uji Otomatis (Gemini Key belum diisi)'}
+                </span>
+              </div>
+
+              <p className="text-xs leading-relaxed text-slate-600">
+                Fitur koreksi AI aktif otomatis pada halaman <strong>Hasil Pekerjaan</strong> (ulangan/compiler),{' '}
+                <strong>Rekap Nilai / Lihat Kode</strong> (ujian), dan <strong>Progres Roadmap</strong> (tugas modul).
+                Tanpa API key, sistem tetap menilai lewat evaluator rubrik &amp; kasus uji otomatis; isi{' '}
+                <strong>Gemini API Key</strong> untuk analisis kode lebih mendalam.
+              </p>
+
+              {aiStatus.source !== 'env' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="password"
+                    value={geminiApiKeyInput}
+                    onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                    placeholder="Tempel GEMINI_API_KEY (AIza...)"
+                    className="h-10 min-w-[240px] flex-1 rounded-lg border border-slate-300 px-3 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGeminiApiKey(false)}
+                    disabled={savingAiKey}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700 disabled:bg-violet-300"
+                  >
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{savingAiKey ? 'Menyimpan...' : 'Simpan Kunci Gemini'}</span>
+                  </button>
+                  {aiStatus.source === 'settings' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveGeminiApiKey(true)}
+                      disabled={savingAiKey}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                    >
+                      Hapus Kunci
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -5032,6 +5454,18 @@ export default function AdminDashboard({
                   )}
                 </div>
 
+                {/* 3B. Rekomendasi Nilai AI */}
+                <AiGradingPanel
+                  title="Rekomendasi Nilai AI"
+                  description="Minta AI mengoreksi kode siswa dan merekomendasikan nilai berdasarkan ketentuan soal. Rekomendasi tidak otomatis tersimpan — Anda tetap menentukan nilai akhir."
+                  kkm={settings.kkm}
+                  loading={aiGradeLoading}
+                  error={aiGradeError}
+                  recommendation={aiRecommendation}
+                  onAnalyze={handleRequestAiGrade}
+                  onApply={handleApplyAiRecommendation}
+                  applyLabel="Terapkan ke Nilai"
+                />
                 {/* 4. Penilaian Guru (Bottom Section) */}
                 <form
                   onSubmit={handleSaveSubmissionGrade}

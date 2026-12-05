@@ -371,9 +371,17 @@ export default function StudentRoadmapView({
   };
 
   const markModuleCompleted = useCallback(
-    async (mod: LearningModule) => {
-      const modIdx = modules.findIndex((m) => m.id === mod.id);
-      const nextMod = modIdx >= 0 && modIdx + 1 < modules.length ? modules[modIdx + 1] : null;
+    async (
+      mod: LearningModule,
+      submissionInfo?: {
+        code: string;
+        output?: string;
+        passedTests?: number;
+        totalTests?: number;
+      },
+    ) => {
+      const modIdx = sortedModules.findIndex((m) => m.id === mod.id);
+      const nextMod = modIdx >= 0 && modIdx + 1 < sortedModules.length ? sortedModules[modIdx + 1] : null;
 
       setCompletedIds((prev) => {
         const next = prev.includes(mod.id) ? prev : [...prev, mod.id];
@@ -399,6 +407,10 @@ export default function StudentRoadmapView({
             nis: studentNis,
             moduleId: mod.id,
             moduleTitle: mod.title,
+            code: submissionInfo?.code,
+            output: submissionInfo?.output,
+            passedTests: submissionInfo?.passedTests,
+            totalTests: submissionInfo?.totalTests,
           }),
         });
         if (resp.ok) {
@@ -420,7 +432,7 @@ export default function StudentRoadmapView({
         // Keep local completion state cleanly
       }
     },
-    [modules, progressStorageKey, studentNis],
+    [sortedModules, progressStorageKey, studentNis],
   );
 
   const runInBrowser = useCallback(
@@ -667,7 +679,16 @@ export default function StudentRoadmapView({
           : data;
 
         if (result.success) {
-          await markModuleCompleted(mod);
+          const outText =
+            result.stdout ||
+            result.testResults?.map((t) => `${t.label}: ${t.actualOutput}`).join('\n') ||
+            '';
+          await markModuleCompleted(mod, {
+            code,
+            output: outText,
+            passedTests: result.testResults?.filter((t) => t.passed).length ?? 1,
+            totalTests: result.testResults?.length ?? 1,
+          });
           setTestRunResult({
             ...result,
             success: true,
@@ -702,13 +723,29 @@ export default function StudentRoadmapView({
         result.testResults.every((t) => t.passed);
 
       if (passedAll) {
-        await markModuleCompleted(mod);
+        const outText = result.testResults
+          ?.map((t) => `[${t.label}] ${t.actualOutput}`)
+          .join('\n') ?? '';
+        await markModuleCompleted(mod, {
+          code,
+          output: outText,
+          passedTests: result.testResults?.length ?? 0,
+          totalTests: result.testResults?.length ?? 0,
+        });
       }
     } catch {
       const fallbackResult = await runBrowserTestCases(code, mod.testCases ?? []);
       setTestRunResult(fallbackResult);
       if (fallbackResult.success) {
-        await markModuleCompleted(mod);
+        const outText = fallbackResult.testResults
+          ?.map((t) => `[${t.label}] ${t.actualOutput}`)
+          .join('\n') ?? '';
+        await markModuleCompleted(mod, {
+          code,
+          output: outText,
+          passedTests: fallbackResult.testResults?.filter((t) => t.passed).length ?? 0,
+          totalTests: fallbackResult.testResults?.length ?? 0,
+        });
       }
     } finally {
       setIsTesting(false);
