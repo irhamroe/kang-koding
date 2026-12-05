@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { runCode } from './compiler.ts';
 import type { Language, TestCase, TestCaseResult } from './types.ts';
@@ -177,16 +178,25 @@ ${input.kodeSiswa}
 ${(input.outputSiswa ?? '').slice(0, 4000) || '(belum ada output)'}
 """
 
+=== RUBRIK PENILAIAN TETAP (TOTAL HARUS 100) ===
+Gunakan TEPAT 3 kriteria berikut dengan bobot tetap agar penilaian selalu konsisten untuk kode yang sama:
+1. "Kebenaran Logika & Output" (maxScore: 50): ketepatan hasil eksekusi / kasus uji terhadap ketentuan soal.
+2. "Kesesuaian Ketentuan & Struktur Soal" (maxScore: 30): penggunaan konsep, input/output, variabel, percabangan/perulangan/fungsi sesuai instruksi soal.
+3. "Kelengkapan, Kerapian & Disiplin Sesi" (maxScore: 20): kode lengkap, rapi, dapat dijalankan, serta mempertimbangkan pelanggaran sesi (kurangi 3 poin per pelanggaran, maks 10 poin).
+Nilai akhir "score" WAJIB sama dengan jumlah ketiga nilai kriteria di atas.
+
 === FORMAT JAWABAN ===
 Balas HANYA dengan objek JSON valid (tanpa teks lain, tanpa markdown) dengan struktur:
 {
-  "score": <angka 0–100>,
+  "score": <jumlah dari 3 kriteria, angka 0–100>,
   "summary": "<ringkasan penilaian singkat untuk guru, 1–2 kalimat>",
   "teacherFeedback": "<catatan / umpan balik langsung dari guru kepada siswa, 1–2 kalimat dengan bahasa Indonesia yang natural, hangat, dan luwes seperti tulisan guru sungguhan; sebutkan bagian kodingan siswa yang sudah sesuai atau masih perlu diperbaiki terhadap ketentuan soal; JANGAN menyebut kata 'AI', 'evaluasi otomatis', 'sistem', atau gaya laporan kaku seperti 'Program siswa telah...'>",
   "strengths": ["<kelebihan 1>", "<kelebihan 2>"],
   "improvements": ["<saran perbaikan 1>", "<saran perbaikan 2>"],
   "criteria": [
-    { "label": "<nama kriteria sesuai soal>", "score": <angka>, "maxScore": <angka>, "note": "<catatan singkat>" }
+    { "label": "Kebenaran Logika & Output", "score": <0–50>, "maxScore": 50, "note": "<catatan singkat>" },
+    { "label": "Kesesuaian Ketentuan & Struktur Soal", "score": <0–30>, "maxScore": 30, "note": "<catatan singkat>" },
+    { "label": "Kelengkapan, Kerapian & Disiplin Sesi", "score": <0–20>, "maxScore": 20, "note": "<catatan singkat>" }
   ]
 }
 Gunakan bahasa Indonesia yang sopan dan membangun.`;
@@ -474,6 +484,42 @@ function buildLocalFallbackEvaluation(
   };
 }
 
+const AI_GRADE_CACHE_MAX = 500;
+const aiGradeCache = new Map<string, AiGradeResult>();
+
+function computeGradeCacheKey(
+  input: AiGradeInput,
+  executedTests: TestCaseResult[],
+  modeKey: string,
+): string {
+  const payload = JSON.stringify({
+    modeKey,
+    kategoriTugas: input.kategoriTugas ?? 'ulangan',
+    judul: input.judul.trim(),
+    bahasa: normalizeLanguage(input.bahasa, input.kodeSiswa),
+    deskripsiSoal: (input.deskripsiSoal ?? '').trim(),
+    instruksiSoal: input.instruksiSoal ?? [],
+    sampleInput: input.sampleInput ?? '',
+    sampleOutput: input.sampleOutput ?? '',
+    testCases: input.testCases ?? [],
+    executedTests: executedTests.map((t) => [t.label, t.passed, t.actualOutput, t.error ?? '']),
+    kodeSiswa: input.kodeSiswa.replace(/\r\n/g, '\n').trim(),
+    outputSiswa: (input.outputSiswa ?? '').replace(/\r\n/g, '\n').trim(),
+    statusEksekusi: input.statusEksekusi ?? '',
+    pelanggaran: input.pelanggaran ?? 0,
+    kkm: Number.isFinite(input.kkm) ? input.kkm : 75,
+  });
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+function setCachedGrade(key: string, value: AiGradeResult): void {
+  if (aiGradeCache.size >= AI_GRADE_CACHE_MAX) {
+    const oldest = aiGradeCache.keys().next().value;
+    if (oldest) aiGradeCache.delete(oldest);
+  }
+  aiGradeCache.set(key, structuredClone(value));
+}
+
 export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResult> {
   if (!input.kodeSiswa || !input.kodeSiswa.trim()) {
     throw new Error('Kode siswa kosong sehingga tidak dapat dinilai.');
@@ -499,12 +545,24 @@ export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResul
   }
 
   const apiKey = resolveGeminiApiKey(input.apiKeyOverride);
+  const cacheKey = computeGradeCacheKey(
+    input,
+    executedTests,
+    apiKey ? `gemini:${resolveAiModel()}` : 'local',
+  );
+  const cached = aiGradeCache.get(cacheKey);
+  if (cached) {
+    return structuredClone(cached);
+  }
+
   if (!apiKey) {
-    return buildLocalFallbackEvaluation(
+    const localResult = buildLocalFallbackEvaluation(
       input,
       executedTests,
       'API Key Gemini belum diisi — menggunakan evaluator rubrik & kasus uji otomatis. Isi GEMINI_API_KEY di .env atau Pengaturan Admin untuk analisis Gemini AI mendalam.',
     );
+    setCachedGrade(cacheKey, localResult);
+    return localResult;
   }
 
   const candidateModels = Array.from(new Set([resolveAiModel(), ...FALLBACK_MODELS]));
@@ -512,43 +570,77 @@ export async function generateAiGrade(input: AiGradeInput): Promise<AiGradeResul
 
   const ai = new GoogleGenAI({ apiKey });
   for (const model of candidateModels) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: buildPrompt(input, executedTests),
-        config: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: buildPrompt(input, executedTests),
+          config: {
+            temperature: 0,
+            topP: 1,
+            topK: 1,
+            seed: 42,
+            responseMimeType: 'application/json',
+          },
+        });
 
-      const text = response.text;
-      if (!text || !text.trim()) {
-        throw new Error('Model AI tidak mengembalikan hasil.');
-      }
+        const text = response.text;
+        if (!text || !text.trim()) {
+          throw new Error('Model AI tidak mengembalikan hasil.');
+        }
 
-      const parsed = extractJson(text) as Record<string, unknown>;
-      const score = clampScore(typeof parsed.score === 'number' ? parsed.score : Number(parsed.score));
-      const summary =
-        typeof parsed.summary === 'string' && parsed.summary.trim()
-          ? parsed.summary.trim().slice(0, 1200)
-          : 'Penilaian selesai berdasarkan ketentuan soal.';
-      const teacherFeedback =
-        typeof parsed.teacherFeedback === 'string' && parsed.teacherFeedback.trim()
-          ? parsed.teacherFeedback.trim().slice(0, 1200)
-          : summary;
-      const strengths = normalizeStringList(parsed.strengths);
-      const improvements = normalizeStringList(parsed.improvements);
-      const criteria = normalizeCriteria(parsed.criteria);
+        const parsed = extractJson(text) as Record<string, unknown>;
+        const criteria = normalizeCriteria(parsed.criteria);
+        const criteriaMaxTotal = criteria.reduce((acc, c) => acc + c.maxScore, 0);
+        const criteriaScoreTotal = criteria.reduce((acc, c) => acc + c.score, 0);
+        const rawScore = clampScore(
+          typeof parsed.score === 'number' ? parsed.score : Number(parsed.score),
+        );
+        const score =
+          criteria.length > 0 && criteriaMaxTotal === 100
+            ? clampScore(criteriaScoreTotal)
+            : rawScore;
+        const summary =
+          typeof parsed.summary === 'string' && parsed.summary.trim()
+            ? parsed.summary.trim().slice(0, 1200)
+            : 'Penilaian selesai berdasarkan ketentuan soal.';
+        const teacherFeedback =
+          typeof parsed.teacherFeedback === 'string' && parsed.teacherFeedback.trim()
+            ? parsed.teacherFeedback.trim().slice(0, 1200)
+            : summary;
+        const strengths = normalizeStringList(parsed.strengths);
+        const improvements = normalizeStringList(parsed.improvements);
 
-      return { score, summary, teacherFeedback, strengths, improvements, criteria, model, mode: 'gemini' };
-    } catch (err) {
-      lastError = err;
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const isModelUnavailable =
-        errMsg.includes('404') || errMsg.includes('NOT_FOUND') || errMsg.includes('no longer available');
-      if (!isModelUnavailable) {
-        break;
+        const result: AiGradeResult = {
+          score,
+          summary,
+          teacherFeedback,
+          strengths,
+          improvements,
+          criteria,
+          model,
+          mode: 'gemini',
+        };
+        setCachedGrade(cacheKey, result);
+        return result;
+      } catch (err) {
+        lastError = err;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const isModelUnavailable =
+          errMsg.includes('404') || errMsg.includes('NOT_FOUND') || errMsg.includes('no longer available');
+        if (isModelUnavailable) {
+          break;
+        }
+        const isAuthOrQuota =
+          errMsg.includes('401') || errMsg.includes('403') || errMsg.includes('API_KEY_INVALID');
+        if (isAuthOrQuota || attempt === 1) {
+          return buildLocalFallbackEvaluation(
+            input,
+            executedTests,
+            `Gemini AI sedang tidak dapat dijangkau (${errMsg.slice(0, 120)}) — menampilkan rekomendasi evaluator rubrik & kasus uji otomatis.`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, 600));
       }
     }
   }
