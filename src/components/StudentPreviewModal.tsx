@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { ExamPackage, Language, LearningModule, RunResult } from '../types';
 import { startBrowserPythonInteractive } from '../utils/browserPython';
+import MaterialContent from './MaterialContent';
 
 export type StudentPreviewTarget =
   | { kind: 'module'; module: Omit<LearningModule, 'id'> & { id?: string } }
@@ -29,42 +30,6 @@ export type StudentPreviewTarget =
 interface StudentPreviewModalProps {
   target: StudentPreviewTarget | null;
   onClose: () => void;
-}
-
-function renderMaterialBlocks(text: string) {
-  const segments = text.split(/```(?:python|cpp)?\n([\s\S]*?)```/g);
-  return segments.map((part, idx) => {
-    if (idx % 2 === 1) {
-      return (
-        <pre
-          key={idx}
-          className="my-2.5 overflow-x-auto rounded-xl border border-slate-800 bg-[#0B1120] p-3.5 font-mono text-xs leading-relaxed text-sky-200"
-        >
-          {part.trim()}
-        </pre>
-      );
-    }
-    const paragraphs = part
-      .split(/\n{2,}/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    return paragraphs.map((para, pIdx) => (
-      <p key={`${idx}-${pIdx}`} className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
-        {para.split(/(`[^`]+`)/g).map((token, tIdx) =>
-          token.startsWith('`') && token.endsWith('`') && token.length > 2 ? (
-            <code
-              key={tIdx}
-              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-blue-800"
-            >
-              {token.slice(1, -1)}
-            </code>
-          ) : (
-            <span key={tIdx}>{token}</span>
-          ),
-        )}
-      </p>
-    ));
-  });
 }
 
 export default function StudentPreviewModal({ target, onClose }: StudentPreviewModalProps) {
@@ -319,9 +284,9 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                       <BookOpen className="h-4 w-4" aria-hidden="true" />
                       <span>Materi Pembelajaran</span>
                     </h4>
-                    <div className="mt-3 space-y-2.5">
+                    <div className="mt-3">
                       {target.module.material?.trim() ? (
-                        renderMaterialBlocks(target.module.material)
+                        <MaterialContent text={target.module.material} />
                       ) : (
                         <p className="text-sm leading-relaxed text-slate-600">
                           {target.module.description || '(Belum ada penjelasan materi)'}
@@ -775,7 +740,9 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                     Soal Ujian untuk Siswa
                   </p>
                   {target.question.trim() ? (
-                    <div className="mt-2 space-y-2">{renderMaterialBlocks(target.question)}</div>
+                    <div className="mt-2">
+                      <MaterialContent text={target.question} />
+                    </div>
                   ) : (
                     <p className="mt-2 text-xs italic text-slate-500">
                       (Soal ujian belum diisi di Pengaturan. Jika kosong, banner soal tidak akan muncul di compiler siswa.)

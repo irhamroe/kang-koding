@@ -18,36 +18,98 @@ export const DEFAULT_LEARNING_MODULES: LearningModule[] = [
     id: 'mod-variabel-tipe-data',
     title: '01. Mengenal Variabel dan Tipe Data',
     grade: 'Tahap 1 · Fondasi',
-    topic: 'Variabel, str, int, float & bool',
-    duration: '15 menit',
+    topic: 'Variabel, Tipe Data & Konversi',
+    duration: '20 menit',
     order: 1,
     description:
-      'Pahami cara menyimpan data ke dalam variabel dan mengenal tipe data dasar di Python seperti teks (str), bilangan bulat (int), desimal (float), dan logika (bool).',
-    material: `Di Python, variabel berfungsi sebagai wadah untuk menyimpan data menggunakan tanda \`=\` tanpa perlu mendeklarasikan tipe datanya terlebih dahulu:
+      'Pelajari cara membuat dan menghapus variabel di Python, aturan penulisan nama variabel, jenis-jenis tipe data (str, int, float, bool), serta konversi tipe data.',
+    material: `## 1. Mengenal Variabel di Python
+**Variabel** adalah tempat di dalam memori komputer untuk menyimpan data sementara selama program berjalan. Nilai di dalam variabel bersifat *mutable*, artinya nilainya dapat diubah kapan saja.
+
+Di Python, kamu tidak perlu menuliskan tipe data secara eksplisit (*dynamic typing*). Cukup gunakan tanda \`=\` dengan format \`nama_variabel = nilai\`:
 
 \`\`\`python
-nama = "Alya"       # str (teks)
-umur = 16           # int (bilangan bulat)
-tinggi = 162.5      # float (bilangan desimal)
-status_aktif = True # bool (True atau False)
-\`\`\`
-
-Anda dapat memeriksa tipe data variabel menggunakan fungsi \`type(variabel)\`, dan mengubah teks angka menjadi bilangan bulat memakai \`int()\`.`,
-    objective:
-      'Baca nama (str) di baris pertama dan umur (int) di baris kedua dari input(). Buat variabel status_aktif = True, lalu cetak tepat 3 baris: "Nama: <nama>", "Umur: <umur>", dan "Aktif: True".',
-    hints: [
-      'Gunakan nama = input().strip() untuk membaca teks nama.',
-      'Gunakan umur = int(input()) untuk membaca umur sebagai bilangan bulat.',
-      'Cetak dengan print(f"Nama: {nama}"), print(f"Umur: {umur}"), dan print(f"Aktif: {status_aktif}").',
-    ],
-    sampleInput: 'Alya\n16',
-    starterCode: {
-      python: `# Tahap 1: Mengenal Variabel dan Tipe Data
-nama = input().strip()
-umur = int(input())
+nama = "Alya"
+umur = 16
+tinggi = 162.5
 status_aktif = True
 
-# Cetak ketiga variabel sesuai format pada tugas di bawah ini:
+print(nama)
+print(umur)
+\`\`\`
+
+Jika sebuah variabel sudah tidak dipakai lagi, kamu bisa menghapusnya dari memori dengan perintah \`del()\`:
+
+\`\`\`python
+sementara = "uji coba"
+del(sementara)
+\`\`\`
+
+## 2. Aturan Penulisan Nama Variabel
+Agar program tidak mengalami *error*, penulisan nama variabel di Python wajib mengikuti aturan berikut:
+1. **Karakter pertama** harus berupa **huruf** atau **garis bawah (\`_\`)**. Contoh benar: \`nama\`, \`_nilai\`, \`nama_siswa\`.
+2. **Karakter selanjutnya** boleh berupa huruf, garis bawah (\`_\`), atau angka. Contoh benar: \`nilai1\`, \`skor_2\`, \`__data\`.
+3. **Case-sensitive** (peka terhadap huruf besar/kecil). Variabel \`Nama\` dan \`nama\` dianggap sebagai dua variabel yang berbeda.
+4. **Tidak boleh menggunakan kata kunci (keyword)** bawaan Python seperti \`if\`, \`else\`, \`for\`, \`while\`, \`def\`, atau \`class\`.
+
+## 3. Mengenal Tipe Data di Python
+**Tipe data** adalah jenis data yang disimpan di dalam variabel. Berikut 4 tipe data dasar yang paling sering digunakan:
+- **String (\`str\`)**: Teks atau kumpulan karakter, diapit tanda kutip \`"..."\` atau \`'...'\`. Contoh: \`"Python"\`, \`"Alya"\`.
+- **Integer (\`int\`)**: Bilangan bulat positif, nol, atau negatif. Contoh: \`16\`, \`0\`, \`-5\`.
+- **Float (\`float\`)**: Bilangan pecahan / desimal menggunakan tanda titik. Contoh: \`162.5\`, \`3.14\`.
+- **Boolean (\`bool\`)**: Nilai kebenaran logika, hanya terdiri dari \`True\` atau \`False\`.
+
+Untuk memeriksa tipe data sebuah variabel, gunakan fungsi bawaan \`type()\`:
+
+\`\`\`python
+nama = "Budi"
+umur = 17
+tinggi = 170.5
+lulus = True
+
+print(type(nama))    # <class 'str'>
+print(type(umur))    # <class 'int'>
+print(type(tinggi))  # <class 'float'>
+print(type(lulus))   # <class 'bool'>
+\`\`\`
+
+## 4. Konversi Tipe Data
+Fungsi \`input()\` selalu menghasilkan data bertipe **String (\`str\`)**. Jika kamu ingin menghitung angka dari input pengguna, ubah terlebih dahulu tipe datanya memakai fungsi konversi berikut:
+- \`int()\` — mengubah ke bilangan bulat (*integer*).
+- \`float()\` — mengubah ke bilangan desimal (*float*).
+- \`str()\` — mengubah ke teks (*string*).
+- \`bool()\` — mengubah ke nilai logika (*boolean*).
+
+\`\`\`python
+umur_teks = input()          # masih bertipe str, misal "16"
+umur = int(umur_teks)        # dikonversi menjadi int (16)
+tinggi = float(input())      # dikonversi menjadi float (162.5)
+umur_tahun_depan = umur + 1
+print(umur_tahun_depan)      # 17
+\`\`\`
+
+Referensi materi: Petani Kode — *Belajar Pemrograman Python: Mengenal Variabel dan Tipe Data*.`,
+    objective:
+      'Buat program biodata siswa yang membaca 3 baris input: (1) nama (str), (2) umur (konversi ke int), dan (3) tinggi badan dalam cm (konversi ke float). Buat variabel status_aktif = True (bool) dan hitung umur_tahun_depan = umur + 1. Cetak tepat 4 baris dengan format:\nNama: <nama>\nUmur Tahun Depan: <umur_tahun_depan>\nTinggi: <tinggi> cm\nAktif: True',
+    hints: [
+      'Gunakan nama = input().strip() untuk membaca teks nama (str).',
+      'Konversi input baris ke-2 menjadi bilangan bulat dengan umur = int(input()) dan baris ke-3 menjadi desimal dengan tinggi = float(input()).',
+      'Buat variabel status_aktif = True dan umur_tahun_depan = umur + 1.',
+      'Cetak keempat baris menggunakan f-string: print(f"Nama: {nama}"), print(f"Umur Tahun Depan: {umur_tahun_depan}"), print(f"Tinggi: {tinggi} cm"), dan print(f"Aktif: {status_aktif}").',
+    ],
+    sampleInput: 'Alya\n16\n162.5',
+    starterCode: {
+      python: `# Modul 1: Mengenal Variabel dan Tipe Data
+# 1. Baca input nama (str), umur (int), dan tinggi (float)
+nama = input().strip()
+umur = int(input())
+tinggi = float(input())
+
+# 2. Buat variabel status_aktif (bool) dan hitung umur_tahun_depan
+status_aktif = True
+umur_tahun_depan = umur + 1
+
+# 3. Cetak hasil tepat 4 baris sesuai ketentuan Tugas Latihan:
 `,
       cpp: `#include <iostream>
 #include <string>
@@ -56,10 +118,12 @@ using namespace std;
 int main() {
     string nama;
     int umur;
+    double tinggi;
     getline(cin, nama);
-    cin >> umur;
+    cin >> umur >> tinggi;
     cout << "Nama: " << nama << endl;
-    cout << "Umur: " << umur << endl;
+    cout << "Umur Tahun Depan: " << (umur + 1) << endl;
+    cout << "Tinggi: " << tinggi << " cm" << endl;
     cout << "Aktif: True" << endl;
     return 0;
 }
@@ -68,15 +132,21 @@ int main() {
     testCases: [
       {
         id: 't1',
-        label: 'Data Alya (16)',
-        input: 'Alya\n16',
-        expectedOutput: 'Nama: Alya\nUmur: 16\nAktif: True',
+        label: 'Uji 1 — Alya (16 th, 162.5 cm)',
+        input: 'Alya\n16\n162.5',
+        expectedOutput: 'Nama: Alya\nUmur Tahun Depan: 17\nTinggi: 162.5 cm\nAktif: True',
       },
       {
         id: 't2',
-        label: 'Data Bagas (17)',
-        input: 'Bagas\n17',
-        expectedOutput: 'Nama: Bagas\nUmur: 17\nAktif: True',
+        label: 'Uji 2 — Bagas (17 th, 170.0 cm)',
+        input: 'Bagas\n17\n170.0',
+        expectedOutput: 'Nama: Bagas\nUmur Tahun Depan: 18\nTinggi: 170.0 cm\nAktif: True',
+      },
+      {
+        id: 't3',
+        label: 'Uji 3 — Citra (15 th, 155.4 cm)',
+        input: 'Citra\n15\n155.4',
+        expectedOutput: 'Nama: Citra\nUmur Tahun Depan: 16\nTinggi: 155.4 cm\nAktif: True',
       },
     ],
   },

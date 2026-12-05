@@ -35,6 +35,7 @@ import {
 } from '../utils/browserPython';
 import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import CodeEditor from './CodeEditor';
+import MaterialContent from './MaterialContent';
 import UiPreviewPanel from './UiPreviewPanel';
 
 interface StudentRoadmapViewProps {
@@ -56,42 +57,6 @@ function normalizeOutput(s: string): string {
     .map((line) => line.trimEnd())
     .join('\n')
     .trim();
-}
-
-function renderMaterialBlocks(text: string) {
-  const segments = text.split(/```(?:python)?\n([\s\S]*?)```/g);
-  return segments.map((part, idx) => {
-    if (idx % 2 === 1) {
-      return (
-        <pre
-          key={idx}
-          className="my-2.5 overflow-x-auto rounded-xl border border-slate-800 bg-[#0B1120] p-3.5 font-mono text-xs leading-relaxed text-sky-200"
-        >
-          {part.trim()}
-        </pre>
-      );
-    }
-    const paragraphs = part
-      .split(/\n{2,}/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    return paragraphs.map((para, pIdx) => (
-      <p key={`${idx}-${pIdx}`} className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
-        {para.split(/(`[^`]+`)/g).map((token, tIdx) =>
-          token.startsWith('`') && token.endsWith('`') && token.length > 2 ? (
-            <code
-              key={tIdx}
-              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-blue-800"
-            >
-              {token.slice(1, -1)}
-            </code>
-          ) : (
-            <span key={tIdx}>{token}</span>
-          ),
-        )}
-      </p>
-    ));
-  });
 }
 
 async function runBrowserTestCases(
@@ -1052,7 +1017,9 @@ export default function StudentRoadmapView({
                 <BookOpen className="h-4 w-4 text-blue-700" aria-hidden="true" />
                 <span>Materi Pembelajaran</span>
               </div>
-              <div className="mt-3 space-y-2.5">{renderMaterialBlocks(materialContent)}</div>
+              <div className="mt-3">
+                <MaterialContent text={materialContent} />
+              </div>
 
               <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
                 <p className="text-xs font-bold tracking-wider text-blue-900 uppercase">

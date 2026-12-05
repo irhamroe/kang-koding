@@ -211,11 +211,25 @@ function upgradeLegacyModulesIfNeeded(modules: LearningModule[] | undefined): Le
   if (isAllLegacySeed) {
     return structuredClone(DEFAULT_LEARNING_MODULES);
   }
+  const richMod1 = DEFAULT_LEARNING_MODULES.find((m) => m.id === 'mod-variabel-tipe-data');
   return modules
-    .map((m, idx) => ({
-      ...m,
-      order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
-    }))
+    .map((m, idx) => {
+      if (
+        richMod1 &&
+        m.id === 'mod-variabel-tipe-data' &&
+        typeof m.material === 'string' &&
+        m.material.startsWith('Di Python, variabel berfungsi sebagai wadah untuk menyimpan data')
+      ) {
+        return {
+          ...structuredClone(richMod1),
+          order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
+        };
+      }
+      return {
+        ...m,
+        order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
+      };
+    })
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 }
 
