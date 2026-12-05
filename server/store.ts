@@ -212,22 +212,30 @@ function upgradeLegacyModulesIfNeeded(modules: LearningModule[] | undefined): Le
     return structuredClone(DEFAULT_LEARNING_MODULES);
   }
   const richMod1 = DEFAULT_LEARNING_MODULES.find((m) => m.id === 'mod-variabel-tipe-data');
+  const richMod4 = DEFAULT_LEARNING_MODULES.find((m) => m.id === 'mod-percabangan-python');
   return modules
     .map((m, idx) => {
+      const normalizedOrder =
+        typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1;
       if (
         richMod1 &&
         m.id === 'mod-variabel-tipe-data' &&
         typeof m.material === 'string' &&
         m.material.startsWith('Di Python, variabel berfungsi sebagai wadah untuk menyimpan data')
       ) {
-        return {
-          ...structuredClone(richMod1),
-          order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
-        };
+        return { ...structuredClone(richMod1), order: normalizedOrder };
+      }
+      if (
+        richMod4 &&
+        m.id === 'mod-percabangan-python' &&
+        typeof m.material === 'string' &&
+        m.material.startsWith('Percabangan di Python menggunakan kata kunci')
+      ) {
+        return { ...structuredClone(richMod4), order: normalizedOrder };
       }
       return {
         ...m,
-        order: typeof m.order === 'number' && Number.isFinite(m.order) && m.order > 0 ? m.order : idx + 1,
+        order: normalizedOrder,
       };
     })
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));

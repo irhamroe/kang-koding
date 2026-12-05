@@ -276,40 +276,95 @@ int main() {
     id: 'mod-percabangan-python',
     title: '04. Percabangan di Python',
     grade: 'Tahap 4 · Logika',
-    topic: 'if / elif / else',
-    duration: '20 menit',
+    topic: 'if, elif, else & Indentasi',
+    duration: '25 menit',
     order: 4,
     description:
-      'Gunakan struktur percabangan untuk mengambil keputusan secara otomatis berdasarkan kondisi nilai tertentu.',
-    material: `Percabangan di Python menggunakan kata kunci \`if\`, \`elif\`, dan \`else\` disertai **indentasi (4 spasi)** di dalam setiap bloknya:
+      'Pelajari cara mengambil keputusan di Python menggunakan percabangan if, if/else, dan if/elif/else beserta aturan indentasi blok kode.',
+    material: `## 1. Apa itu Percabangan?
+**Percabangan** (*conditional statement*) adalah struktur kontrol yang membuat program dapat memilih langkah berbeda berdasarkan suatu kondisi bernilai **benar (\`True\`)** atau **salah (\`False\`)**.
+
+Dengan percabangan, program bisa mengambil keputusan otomatis — misalnya menentukan apakah seorang siswa lulus ujian atau harus remedial.
+
+## 2. Aturan Indentasi dan Blok Kode
+Berbeda dengan C++ atau Java yang memakai kurung kurawal \`{ }\`, **Python menandai blok kode menggunakan tanda titik dua (\`:\`) dan indentasi (4 spasi atau 1 tab)**.
+- Setiap baris di dalam blok \`if\`, \`elif\`, atau \`else\` **wajib menjorok ke dalam** secara konsisten.
+- Jika lupa memberi indentasi, Python akan menampilkan error **\`IndentationError\`**.
 
 \`\`\`python
-if nilai >= 85:
-    predikat = "A"
-elif nilai >= 75:
-    predikat = "B"
-elif nilai >= 65:
-    predikat = "C"
-else:
-    predikat = "D"
+# Contoh BENAR (memakai indentasi 4 spasi)
+status = "aktif"
+if status == "aktif":
+    print("Akun dapat digunakan")
+
+# Contoh SALAH (tidak ada indentasi -> IndentationError)
+# if status == "aktif":
+# print("Akun dapat digunakan")
 \`\`\`
 
-Python mengevaluasi syarat dari atas ke bawah dan hanya mengeksekusi cabang pertama yang bernilai \`True\`.`,
+## 3. Percabangan \`if\` (Satu Kondisi)
+Digunakan saat perintah hanya perlu dijalankan jika kondisi bernilai \`True\`. Jika \`False\`, blok kode dilewati begitu saja.
+
+\`\`\`python
+umur = 18
+if umur >= 17:
+    print("Sudah boleh membuat KTP")
+\`\`\`
+
+## 4. Percabangan \`if / else\` (Dua Pilihan)
+Digunakan jika ada dua kemungkinan: satu aksi saat kondisi \`True\`, dan aksi alternatif saat kondisi \`False\`.
+
+\`\`\`python
+nilai = 68
+if nilai >= 70:
+    print("Selamat, kamu lulus!")
+else:
+    print("Tetap semangat, silakan remedial.")
+\`\`\`
+
+## 5. Percabangan \`if / elif / else\` (Banyak Pilihan)
+Digunakan apabila terdapat lebih dari dua pilihan keputusan. Kata kunci **\`elif\`** (*else if*) memeriksa kondisi berikutnya jika kondisi sebelumnya bernilai \`False\`. Python mengevaluasi syarat **dari atas ke bawah** dan hanya menjalankan cabang pertama yang cocok.
+
+\`\`\`python
+nilai = 82
+
+if nilai >= 90:
+    grade = "A"
+elif nilai >= 80:
+    grade = "B"
+elif nilai >= 70:
+    grade = "C"
+elif nilai >= 60:
+    grade = "D"
+else:
+    grade = "E"
+
+print(f"Grade: {grade}")
+\`\`\`
+
+Referensi materi: Petani Kode — *Belajar Pemrograman Python: Memahami Percabangan untuk Membuat Logika Program*.`,
     objective:
-      'Terima satu bilangan bulat nilai (0–100). Cetak "A" jika >= 85, "B" jika >= 75, "C" jika >= 65, dan "D" jika di bawah 65.',
+      'Buat program penentu grade dan status kelulusan! Baca satu bilangan bulat nilai (0–100) dari input(). Tentukan grade dengan if/elif/else: A jika nilai >= 90, B jika >= 80, C jika >= 70, D jika >= 60, dan E jika < 60. Tentukan juga status dengan if/else: "Lulus" jika nilai >= 70, selain itu "Remedial". Cetak tepat 2 baris:\nGrade: <grade>\nStatus: <status>',
     hints: [
-      'Periksa syarat dari nilai tertinggi (>= 85) ke terendah agar kondisi tidak tertukar.',
-      'Pastikan output hanya satu huruf kapital: A, B, C, atau D.',
+      'Baca input sebagai bilangan bulat dengan nilai = int(input()).',
+      'Susun syarat if/elif/else mulai dari nilai tertinggi (>= 90, >= 80, >= 70, >= 60, else) agar kondisi tidak tertukar.',
+      'Gunakan percabangan if/else terpisah untuk menentukan status = "Lulus" jika nilai >= 70, selain itu status = "Remedial".',
+      'Cetak tepat 2 baris: print(f"Grade: {grade}") dan print(f"Status: {status}").',
     ],
     sampleInput: '82',
     starterCode: {
-      python: `# Tahap 4: Percabangan di Python
+      python: `# Modul 4: Percabangan di Python (if / elif / else)
 nilai = int(input())
 
-# Tulis logika if / elif / else di bawah ini:
-predikat = ""
+# 1. Tentukan grade (A, B, C, D, atau E) menggunakan if / elif / else:
+grade = ""
 
-print(predikat)
+# 2. Tentukan status ("Lulus" jika nilai >= 70, selain itu "Remedial"):
+status = ""
+
+# 3. Cetak hasil tepat 2 baris sesuai ketentuan Tugas Latihan:
+print(f"Grade: {grade}")
+print(f"Status: {status}")
 `,
       cpp: `#include <iostream>
 #include <string>
@@ -318,28 +373,33 @@ using namespace std;
 int main() {
     int nilai;
     cin >> nilai;
-    string predikat;
+    string grade;
 
-    if (nilai >= 85) {
-        predikat = "A";
-    } else if (nilai >= 75) {
-        predikat = "B";
-    } else if (nilai >= 65) {
-        predikat = "C";
+    if (nilai >= 90) {
+        grade = "A";
+    } else if (nilai >= 80) {
+        grade = "B";
+    } else if (nilai >= 70) {
+        grade = "C";
+    } else if (nilai >= 60) {
+        grade = "D";
     } else {
-        predikat = "D";
+        grade = "E";
     }
 
-    cout << predikat << endl;
+    string status = (nilai >= 70) ? "Lulus" : "Remedial";
+    cout << "Grade: " << grade << endl;
+    cout << "Status: " << status << endl;
     return 0;
 }
 `,
     },
     testCases: [
-      { id: 't1', label: 'Nilai 92 -> A', input: '92', expectedOutput: 'A' },
-      { id: 't2', label: 'Nilai 80 -> B', input: '80', expectedOutput: 'B' },
-      { id: 't3', label: 'Nilai 68 -> C', input: '68', expectedOutput: 'C' },
-      { id: 't4', label: 'Nilai 50 -> D', input: '50', expectedOutput: 'D' },
+      { id: 't1', label: 'Uji 1 — Nilai 95 (A / Lulus)', input: '95', expectedOutput: 'Grade: A\nStatus: Lulus' },
+      { id: 't2', label: 'Uji 2 — Nilai 82 (B / Lulus)', input: '82', expectedOutput: 'Grade: B\nStatus: Lulus' },
+      { id: 't3', label: 'Uji 3 — Nilai 70 (C / Lulus)', input: '70', expectedOutput: 'Grade: C\nStatus: Lulus' },
+      { id: 't4', label: 'Uji 4 — Nilai 64 (D / Remedial)', input: '64', expectedOutput: 'Grade: D\nStatus: Remedial' },
+      { id: 't5', label: 'Uji 5 — Nilai 45 (E / Remedial)', input: '45', expectedOutput: 'Grade: E\nStatus: Remedial' },
     ],
   },
   {
