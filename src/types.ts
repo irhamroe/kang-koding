@@ -143,6 +143,7 @@ export interface ExamPackage {
   id: string;
   title: string;
   grade: string;
+  targetClasses?: string[];
   durationMinutes: number;
   active?: boolean;
   description: string;

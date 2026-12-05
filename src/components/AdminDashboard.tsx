@@ -99,6 +99,7 @@ function readFileAsBase64(file: File): Promise<string> {
 const DEFAULT_EXAM_DRAFT: Omit<ExamPackage, 'id'> = {
   title: '',
   grade: 'Kelas XI',
+  targetClasses: [],
   durationMinutes: 45,
   active: true,
   description: '',
@@ -194,6 +195,7 @@ export default function AdminDashboard({
   const [questionKind, setQuestionKind] = useState<QuestionKind>('exam');
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examDraft, setExamDraft] = useState<Omit<ExamPackage, 'id'> | null>(null);
+  const [customExamClassInput, setCustomExamClassInput] = useState('');
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [moduleDraft, setModuleDraft] = useState<Omit<LearningModule, 'id'> | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
@@ -2525,82 +2527,25 @@ export default function AdminDashboard({
               </div>
             </div>
 
-            {/* Active Submission Title & Exam Question Bar */}
-            <form
-              onSubmit={handleSaveSettings}
-              className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-[200px]">
-                  <label
-                    htmlFor="admin-active-submission-title"
-                    className="block text-xs font-bold text-slate-800"
-                  >
-                    Judul Tugas / Ulangan &amp; Soal Ujian Aktif (Tampil di Compiler Siswa)
-                  </label>
-                  <p className="text-[11px] text-slate-500">
-                    Judul dan soal ujian di bawah otomatis tampil pada banner halaman compiler siswa.
-                  </p>
-                </div>
-                <div className="flex flex-1 flex-wrap items-center gap-2 sm:max-w-md">
-                  <input
-                    id="admin-active-submission-title"
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
-                    onChange={(e) =>
-                      setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
-                    }
-                    placeholder="Contoh: Ulangan Harian Python"
-                    className="h-9 min-w-[200px] flex-1 rounded-lg border border-blue-200 bg-white px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingSettings}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingSettings ? 'Menyimpan...' : 'Simpan Judul & Soal'}
-                  </button>
-                </div>
-              </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="admin-active-exam-question"
-                    className="block text-[11px] font-semibold text-slate-700"
-                  >
-                    Isi Soal Ujian untuk Siswa
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewTarget({
-                        kind: 'banner',
-                        title: settings.defaultSubmissionTitle ?? 'Praktik Python',
-                        question: settings.activeExamQuestion ?? '',
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
-                  >
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Preview Soal Siswa</span>
-                  </button>
-                </div>
-                <textarea
-                  id="admin-active-exam-question"
-                  rows={3}
-                  maxLength={8000}
-                  value={settings.activeExamQuestion ?? ''}
-                  onChange={(e) =>
-                    setSettings({ ...settings, activeExamQuestion: e.target.value })
-                  }
-                  placeholder="Tuliskan soal ujian atau instruksi tugas Python yang akan tampil pada banner soal siswa..."
-                  className="w-full rounded-lg border border-blue-200 bg-white p-2.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-            </form>
+            {/* Exam Source Info Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/50 px-4 py-3 text-xs text-blue-900">
+              <p>
+                Soal yang diujikan kepada siswa, pilihan <strong>kelas tujuan</strong>, serta{' '}
+                <strong>durasi waktu ujian</strong> dikelola melalui menu{' '}
+                <strong>Kelola Soal → tab Soal Ujian</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSection('questions');
+                  setQuestionKind('exam');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 shrink-0"
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Atur Soal Ujian</span>
+              </button>
+            </div>
 
             {/* Filter & Search Bar */}
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
@@ -2920,14 +2865,95 @@ export default function AdminDashboard({
                     <label className="block text-xs font-semibold text-slate-700">Durasi (menit)</label>
                     <input
                       type="number"
-                      min={5}
+                      min={1}
                       max={240}
                       value={examDraft.durationMinutes}
                       onChange={(e) =>
-                        setExamDraft({ ...examDraft, durationMinutes: Number(e.target.value) || 45 })
+                        setExamDraft({
+                          ...examDraft,
+                          durationMinutes: Math.max(1, Math.min(240, Number(e.target.value) || 45)),
+                        })
                       }
                       className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                     />
+                  </div>
+                </div>
+
+                {/* Target Classes Selector */}
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-indigo-950">
+                        Kelas Tujuan Ujian
+                      </label>
+                      <p className="text-[11px] text-slate-600">
+                        Pilih kelas mana saja yang akan menerima soal ini. Kosongkan untuk menampilkan ke <strong>Semua Kelas</strong>.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setExamDraft({ ...examDraft, targetClasses: [] })}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                        (examDraft.targetClasses ?? []).length === 0
+                          ? 'bg-indigo-600 text-white'
+                          : 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                      }`}
+                    >
+                      Semua Kelas
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {Array.from(new Set([...classes, ...(examDraft.targetClasses ?? [])])).map((cls) => {
+                      const selected = (examDraft.targetClasses ?? []).includes(cls);
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() => {
+                            const current = examDraft.targetClasses ?? [];
+                            const next = selected
+                              ? current.filter((c) => c !== cls)
+                              : [...current, cls];
+                            setExamDraft({ ...examDraft, targetClasses: next });
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            selected
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {selected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                          <span>{cls}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={customExamClassInput}
+                      onChange={(e) => setCustomExamClassInput(e.target.value)}
+                      placeholder="Tambah nama kelas lain (misal: XI RPL 1)..."
+                      className="h-9 min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = customExamClassInput.trim();
+                        if (!clean) return;
+                        const current = examDraft.targetClasses ?? [];
+                        if (!current.includes(clean)) {
+                          setExamDraft({ ...examDraft, targetClasses: [...current, clean] });
+                        }
+                        setCustomExamClassInput('');
+                      }}
+                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-indigo-300 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Tambah Kelas</span>
+                    </button>
                   </div>
                 </div>
 
@@ -3486,7 +3512,24 @@ export default function AdminDashboard({
                         <span aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums">{pkg.testCases.length} kasus uji</span>
                       </div>
-                      <h3 className="mt-1 text-base font-semibold text-slate-900">{pkg.title}</h3>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-500">Kelas:</span>
+                        {pkg.targetClasses && pkg.targetClasses.length > 0 ? (
+                          pkg.targetClasses.map((cls) => (
+                            <span
+                              key={cls}
+                              className="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-200"
+                            >
+                              {cls}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                            Semua Kelas
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mt-1.5 text-base font-semibold text-slate-900">{pkg.title}</h3>
                       <p className="mt-1 text-sm text-slate-600">{pkg.description}</p>
                     </div>
 
@@ -4979,53 +5022,6 @@ export default function AdminDashboard({
                       setSettings({ ...settings, kkm: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
                     }
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Judul Tugas / Ulangan (Otomatis untuk Siswa)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={settings.defaultSubmissionTitle ?? 'Praktik Python'}
-                    onChange={(e) =>
-                      setSettings({ ...settings, defaultSubmissionTitle: e.target.value })
-                    }
-                    placeholder="Contoh: Ulangan Harian Python"
-                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Soal Ujian untuk Siswa (Tampil di Banner Compiler Siswa)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreviewTarget({
-                          kind: 'banner',
-                          title: settings.defaultSubmissionTitle ?? 'Praktik Python',
-                          question: settings.activeExamQuestion ?? '',
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Preview Banner Siswa</span>
-                    </button>
-                  </div>
-                  <textarea
-                    rows={4}
-                    maxLength={8000}
-                    value={settings.activeExamQuestion ?? ''}
-                    onChange={(e) =>
-                      setSettings({ ...settings, activeExamQuestion: e.target.value })
-                    }
-                    placeholder="Tuliskan soal ujian atau instruksi pengerjaan yang akan tampil di banner compiler siswa..."
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 p-3 text-sm leading-relaxed text-slate-900 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
               </div>

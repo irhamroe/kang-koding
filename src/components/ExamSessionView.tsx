@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { EXAM_PACKAGES } from '../data/curriculum';
 import type {
   ActiveExamParticipant,
   AuthSession,
@@ -17,6 +16,7 @@ import type {
   ExamSettings,
   Language,
 } from '../types';
+import { triggerCrossTabSyncNotice } from '../utils/realtimeSync';
 import CompilerWorkspace from './CompilerWorkspace';
 
 interface ExamSessionViewProps {
@@ -31,6 +31,7 @@ interface ExamSessionViewProps {
 
 interface FinishedExamReport {
   terminated: boolean;
+  timedOut?: boolean;
   reason: string;
   score: number;
   passedCount: number;
@@ -41,13 +42,12 @@ interface FinishedExamReport {
 export default function ExamSessionView({
   isFullscreen,
   authSession,
-  examPackages = EXAM_PACKAGES,
+  examPackages = [],
   examSettings,
   onRequestFullscreen,
   onExamActiveChange,
   onExitToWelcome,
 }: ExamSessionViewProps) {
-  const activePackages = examPackages.length > 0 ? examPackages : EXAM_PACKAGES;
   const strictTabSwitch = examSettings?.strictTabSwitch ?? true;
   const autoFullscreen = examSettings?.autoFullscreen ?? true;
   const blockClipboard = examSettings?.blockClipboard ?? true;
@@ -81,10 +81,36 @@ export default function ExamSessionView({
   const [verifyError, setVerifyError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
-  const [selectedPaketId, setSelectedPaketId] = useState<string>(activePackages[0].id);
+  const studentKelasNormalized = (verifiedInfo?.kelas || kelasInput || authSession?.kelas || '')
+    .trim()
+    .toLowerCase();
+
+  const activePackages = useMemo(() => {
+    const enabled = examPackages.filter((p) => p.active !== false);
+    if (!studentKelasNormalized) return enabled;
+    return enabled.filter((p) => {
+      const targets = Array.isArray(p.targetClasses)
+        ? p.targetClasses.map((c) => c.trim().toLowerCase()).filter(Boolean)
+        : [];
+      if (targets.length === 0) return true;
+      return targets.includes(studentKelasNormalized);
+    });
+  }, [examPackages, studentKelasNormalized]);
+
+  const [selectedPaketId, setSelectedPaketId] = useState<string>('');
   const [selectedLanguage, setSelectedLanguage] = useState<Language>(
     authSession?.bahasa ?? 'python',
   );
+
+  useEffect(() => {
+    if (activePackages.length === 0) {
+      setSelectedPaketId('');
+      return;
+    }
+    if (!activePackages.some((p) => p.id === selectedPaketId)) {
+      setSelectedPaketId(activePackages[0].id);
+    }
+  }, [activePackages, selectedPaketId]);
 
   // Refresh latest student status from server when opening exam lobby
   useEffect(() => {
@@ -127,6 +153,11 @@ export default function ExamSessionView({
   const terminatingRef = useRef<boolean>(false);
   const armedRef = useRef<boolean>(false);
   const participantRef = useRef<ActiveExamParticipant | null>(null);
+  const violationsRef = useRef<number>(0);
+
+  useEffect(() => {
+    violationsRef.current = violations;
+  }, [violations]);
 
   useEffect(() => {
     participantRef.current = participant;
@@ -161,7 +192,13 @@ export default function ExamSessionView({
   );
 
   const finalizeExam = useCallback(
-    async (options: { terminated: boolean; reason: string; code: string; violationCount: number }) => {
+    async (options: {
+      terminated: boolean;
+      timedOut?: boolean;
+      reason: string;
+      code: string;
+      violationCount: number;
+    }) => {
       const part = participantRef.current;
       if (!part || terminatingRef.current) return;
       terminatingRef.current = true;
@@ -181,6 +218,7 @@ export default function ExamSessionView({
             paketId: part.paket.id,
             paketUjian: part.paket.title,
             terminated: options.terminated,
+            timedOut: Boolean(options.timedOut),
             violationReason: options.reason,
             pelanggaran: options.violationCount,
             testCases: part.paket.testCases,
@@ -198,6 +236,7 @@ export default function ExamSessionView({
 
         setFinishedReport({
           terminated: options.terminated,
+          timedOut: options.timedOut,
           reason: options.reason,
           score: data.score ?? 0,
           passedCount: data.passedCount ?? 0,
@@ -205,9 +244,11 @@ export default function ExamSessionView({
           participant: part,
         });
         setParticipant(null);
+        triggerCrossTabSyncNotice();
       } catch {
         setFinishedReport({
           terminated: options.terminated,
+          timedOut: options.timedOut,
           reason: options.reason,
           score: 0,
           passedCount: 0,
@@ -306,26 +347,29 @@ export default function ExamSessionView({
     };
   }, [participant, finishedReport, logExamEvent, finalizeExam]);
 
-  // Countdown timer during active exam
+  // Wall-clock countdown timer during active exam (auto-submits immediately when time expires)
   useEffect(() => {
     if (!participant || finishedReport) return;
-    const interval = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          finalizeExam({
-            terminated: false,
-            reason: 'Waktu ujian habis. Jawaban dikumpulkan otomatis.',
-            code: latestCodeRef.current,
-            violationCount: violations,
-          });
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const deadlineMs = participant.startedAt + participant.durationSeconds * 1000;
+
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining <= 0) {
+        void finalizeExam({
+          terminated: false,
+          timedOut: true,
+          reason: 'Waktu ujian telah habis. Jawaban otomatis terkirim dan ujian dianggap selesai.',
+          code: latestCodeRef.current,
+          violationCount: violationsRef.current,
+        });
+      }
+    };
+
+    tick();
+    const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
-  }, [participant, finishedReport, finalizeExam, violations]);
+  }, [participant, finishedReport, finalizeExam]);
 
   const handleVerifyNis = async () => {
     setVerifyError('');
@@ -355,7 +399,7 @@ export default function ExamSessionView({
     }
   };
 
-  const selectedPaket: ExamPackage =
+  const selectedPaket: ExamPackage | undefined =
     activePackages.find((p) => p.id === selectedPaketId) ?? activePackages[0];
 
   const handleStartExam = async () => {
@@ -368,9 +412,23 @@ export default function ExamSessionView({
       return;
     }
 
+    if (!selectedPaket) {
+      setVerifyError(
+        `Belum ada paket soal ujian yang diaktifkan untuk kelas ${finalKelas}. Hubungi guru/admin.`,
+      );
+      return;
+    }
+
     if (verifiedInfo?.status === 'Dihentikan (Pelanggaran)') {
       setVerifyError(
         'Sesi ujian siswa ini sedang dikunci akibat pelanggaran sebelumnya. Minta admin membuka kunci di Halaman Admin.',
+      );
+      return;
+    }
+
+    if (verifiedInfo?.status === 'Selesai') {
+      setVerifyError(
+        'Anda sudah menyelesaikan ujian ini. Hubungi admin apabila perlu mengulang sesi ujian.',
       );
       return;
     }
@@ -427,17 +485,23 @@ export default function ExamSessionView({
               >
                 {finishedReport.terminated
                   ? 'Peringatan Integritas Ujian · Sesi Dihentikan Otomatis'
-                  : 'Pengumpulan Berhasil · Ujian Selesai'}
+                  : finishedReport.timedOut
+                    ? 'Waktu Ujian Habis · Terkirim Otomatis & Selesai'
+                    : 'Pengumpulan Berhasil · Ujian Selesai'}
               </p>
               <h1 className="mt-1 text-2xl font-bold text-slate-900">
                 {finishedReport.terminated
                   ? 'Sesi Ujian Anda Telah Dihentikan'
-                  : 'Jawaban Ujian Berhasil Dikumpulkan'}
+                  : finishedReport.timedOut
+                    ? 'Waktu Habis — Jawaban Terkirim Otomatis'
+                    : 'Jawaban Ujian Berhasil Dikumpulkan'}
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 {finishedReport.terminated
                   ? 'Sistem keamanan mendeteksi aktivitas yang melanggar aturan ujian. Editor telah dikunci, kode terakhir Anda disimpan otomatis, dan insiden ini telah dicatat pada Log Aktivitas Pengawas.'
-                  : 'Seluruh kode sumber Anda telah dinilai secara otomatis oleh server dan direkap ke daftar nilai pengajar.'}
+                  : finishedReport.timedOut
+                    ? 'Durasi ujian telah berakhir sehingga kode terakhir Anda otomatis dikirim ke server dan ujian dianggap selesai.'
+                    : 'Seluruh kode sumber Anda telah dinilai secara otomatis oleh server dan direkap ke daftar nilai pengajar.'}
               </p>
             </div>
           </div>
@@ -613,29 +677,37 @@ export default function ExamSessionView({
                   id="exam-kelas"
                   type="text"
                   value={kelasInput}
+                  readOnly={authSession?.role === 'student'}
                   onChange={(e) => setKelasInput(e.target.value)}
                   placeholder="Contoh: XI IPA 2"
-                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900 read-only:bg-slate-50 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                 />
               </div>
             </div>
 
             <div>
               <label htmlFor="exam-paket" className="block text-xs font-semibold text-slate-700">
-                Paket Soal Ujian
+                Paket Soal Ujian {kelasInput ? `(Kelas ${kelasInput})` : ''}
               </label>
-              <select
-                id="exam-paket"
-                value={selectedPaketId}
-                onChange={(e) => setSelectedPaketId(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
-              >
-                {activePackages.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} ({p.grade} · {p.durationMinutes} menit)
-                  </option>
-                ))}
-              </select>
+              {activePackages.length > 0 ? (
+                <select
+                  id="exam-paket"
+                  value={selectedPaketId}
+                  onChange={(e) => setSelectedPaketId(e.target.value)}
+                  className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                >
+                  {activePackages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} ({p.durationMinutes} menit)
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  Belum ada paket soal ujian yang diaktifkan untuk kelas{' '}
+                  <strong>{kelasInput || 'Anda'}</strong>. Hubungi guru/admin untuk mengaktifkan soal ujian pada menu Kelola Soal.
+                </div>
+              )}
             </div>
 
             <div>
@@ -675,10 +747,11 @@ export default function ExamSessionView({
             <button
               type="button"
               onClick={handleStartExam}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              disabled={activePackages.length === 0}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               <Maximize2 className="h-4 w-4" aria-hidden="true" />
-              <span>Aktifkan Layar Penuh & Mulai Ujian</span>
+              <span>Aktifkan Layar Penuh &amp; Mulai Ujian</span>
             </button>
           </div>
         </section>

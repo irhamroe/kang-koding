@@ -567,6 +567,8 @@ export async function createApiApp(): Promise<express.Express> {
     let score = 0;
     let passedCount = 0;
     const totalTests = testCases.length;
+    let executionOutput = typeof req.body?.output === 'string' ? req.body.output : '';
+    let execStatus: 'Sukses' | 'Error' | 'Belum Dijalankan' = code.trim() ? 'Sukses' : 'Belum Dijalankan';
 
     if (code.trim() && testCases.length > 0 && !process.env.VERCEL) {
       const runResult = await runCode(
@@ -579,6 +581,13 @@ export async function createApiApp(): Promise<express.Express> {
       if (runResult.testResults) {
         passedCount = runResult.testResults.filter((t) => t.passed).length;
         score = Math.round((passedCount / testCases.length) * 100);
+        executionOutput = runResult.testResults
+          .map((t) => `[${t.passed ? 'LULUS' : 'GAGAL'}] ${t.label}: ${t.actualOutput}`)
+          .join('\n');
+        execStatus = passedCount === testCases.length ? 'Sukses' : runResult.compileError || runResult.stderr ? 'Error' : 'Sukses';
+      } else if (runResult.compileError || runResult.stderr) {
+        executionOutput = runResult.compileError || runResult.stderr;
+        execStatus = 'Error';
       }
     }
 
@@ -595,15 +604,38 @@ export async function createApiApp(): Promise<express.Express> {
       kodeTerakhir: code,
     });
 
+    // Simpan juga ke daftar Hasil Pekerjaan (Monitor Ujian) bila belum ada kiriman untuk ujian ini
+    if (!findSubmissionByNis(nis, paketUjian)) {
+      createSubmission({
+        nis,
+        nama,
+        kelas,
+        judul: paketUjian,
+        code: code || '# (Tidak ada kode yang ditulis sebelum waktu ujian berakhir)',
+        output:
+          executionOutput ||
+          (violationReason ? `Catatan sesi: ${violationReason}` : ''),
+        status: execStatus,
+        pelanggaran,
+      });
+    }
+
+    const isTimeout = Boolean(req.body?.timedOut);
     appendActivityLog({
       nis,
       nama,
       kelas,
-      aktivitas: terminated ? 'Sesi Dihentikan Otomatis' : 'Ujian Selesai',
-      tingkat: terminated ? 'critical' : 'normal',
+      aktivitas: terminated
+        ? 'Sesi Dihentikan Otomatis'
+        : isTimeout
+          ? 'Waktu Ujian Habis (Terkirim Otomatis)'
+          : 'Ujian Selesai',
+      tingkat: terminated ? 'critical' : isTimeout ? 'warning' : 'normal',
       detail: terminated
         ? `Ujian dihentikan otomatis (${violationReason || 'Pelanggaran keamanan'}). Lulus ${passedCount}/${totalTests} uji, nilai tersimpan: ${score}.`
-        : `Peserta menyelesaikan ${paketUjian}. Lulus ${passedCount}/${totalTests} kasus uji, nilai otomatis: ${score}.`,
+        : isTimeout
+          ? `Waktu ujian habis untuk ${paketUjian}. Jawaban terkirim otomatis dan ujian dianggap selesai (lulus ${passedCount}/${totalTests} uji, nilai: ${score}).`
+          : `Peserta menyelesaikan ${paketUjian}. Lulus ${passedCount}/${totalTests} kasus uji, nilai otomatis: ${score}.`,
     });
 
     res.json({
@@ -1215,6 +1247,7 @@ export async function createApiApp(): Promise<express.Express> {
       id: `exam-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
       title: title.slice(0, 120),
       grade: grade.slice(0, 32),
+      targetClasses: sanitizeStringArray(req.body?.targetClasses, 50, 60),
       durationMinutes,
       active: req.body?.active !== false,
       description: description.slice(0, 20000),
@@ -1267,6 +1300,10 @@ export async function createApiApp(): Promise<express.Express> {
         typeof req.body?.grade === 'string' && req.body.grade.trim()
           ? req.body.grade.trim().slice(0, 32)
           : existing.grade,
+      targetClasses:
+        req.body?.targetClasses !== undefined
+          ? sanitizeStringArray(req.body.targetClasses, 50, 60)
+          : existing.targetClasses ?? [],
       durationMinutes:
         typeof req.body?.durationMinutes === 'number' && req.body.durationMinutes > 0
           ? Math.min(240, Math.round(req.body.durationMinutes))

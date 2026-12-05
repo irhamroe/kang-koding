@@ -132,7 +132,7 @@ export default function App() {
       if (Array.isArray(data.learningModules) && data.learningModules.length > 0) {
         setLearningModules(data.learningModules);
       }
-      if (Array.isArray(data.examPackages) && data.examPackages.length > 0) {
+      if (Array.isArray(data.examPackages)) {
         setExamPackages(data.examPackages);
       }
       if (data.examSettings) {
@@ -615,13 +615,20 @@ export default function App() {
             modules={learningModules}
             initialModuleId={learnModuleId}
           />
+        ) : authSession.role === 'student' && isStudentExamMode ? (
+          <ExamSessionView
+            key={`student-exam-${authSession.nis ?? authSession.nama}-${studentResetKey}`}
+            isFullscreen={isFullscreen}
+            authSession={authSession}
+            examPackages={examPackages}
+            examSettings={examSettings}
+            onRequestFullscreen={requestFullscreen}
+            onExamActiveChange={setExamActive}
+            onExitToWelcome={handleLogout}
+          />
         ) : (
           <PythonCompilerView
-            key={
-              authSession.role === 'admin'
-                ? 'admin-compiler'
-                : `student-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`
-            }
+            key="admin-compiler"
             authSession={authSession}
             violations={studentViolations}
             defaultSubmissionTitle={examSettings.defaultSubmissionTitle}
