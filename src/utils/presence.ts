@@ -14,8 +14,8 @@ export interface PresencePayload {
   totalModules?: number;
 }
 
-const HEARTBEAT_INTERVAL_MS = 25_000;
-const CHANGE_DEBOUNCE_MS = 1_500;
+const HEARTBEAT_INTERVAL_MS = 18_000;
+const CHANGE_DEBOUNCE_MS = 250;
 
 function postJson(url: string, body: unknown, preferBeacon = false): void {
   const json = JSON.stringify(body);

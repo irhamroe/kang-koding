@@ -678,34 +678,8 @@ export function deleteSubmissionsBatchFromFirestore(ids: string[]): void {
   );
 }
 
-// --- Live Student Presence (disimpan di root terpisah agar tidak ikut termuat saat sinkronisasi store) ---
-const PRESENCE_RTDB_ROOT = 'kangkoding_presence';
+// --- Live Student Presence (disimpan di bawah RTDB_ROOT/presence agar berbagi izin RTDB yang sama) ---
 const PRESENCE_COLLECTION = 'kangkoding_presence';
-
-async function rtdbPresenceRequest<T = unknown>(
-  config: NonNullable<typeof rtdbConfig>,
-  method: 'GET' | 'PUT' | 'DELETE',
-  key?: string,
-  body?: unknown,
-): Promise<T> {
-  const token = await getRtdbAccessToken(config);
-  const endpoint = `${config.url}/${PRESENCE_RTDB_ROOT}${key ? `/${key}` : ''}.json`;
-  const resp = await fetch(endpoint, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    ...(body !== undefined ? { body: JSON.stringify(stripUndefined(body)) } : {}),
-    signal: AbortSignal.timeout(RTDB_TIMEOUT_MS),
-  });
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(`RTDB presence ${method} gagal (${resp.status}): ${errText.slice(0, 200)}`);
-  }
-  if (method === 'DELETE') return null as T;
-  return (await resp.json()) as T;
-}
 
 export function isRemotePresenceAvailable(): boolean {
   return Boolean(rtdbConfig || firestoreDb);
@@ -715,7 +689,7 @@ export async function writePresenceRecord(id: string, record: object): Promise<v
   const key = toSafeDocId(id);
   try {
     if (rtdbConfig) {
-      await rtdbPresenceRequest(rtdbConfig, 'PUT', key, record);
+      await rtdbRequest(rtdbConfig, 'PUT', `presence/${key}`, record);
       return;
     }
     if (firestoreDb) {
@@ -730,7 +704,7 @@ export async function deletePresenceRecord(id: string): Promise<void> {
   const key = toSafeDocId(id);
   try {
     if (rtdbConfig) {
-      await rtdbPresenceRequest(rtdbConfig, 'DELETE', key);
+      await rtdbRequest(rtdbConfig, 'DELETE', `presence/${key}`);
       return;
     }
     if (firestoreDb) {
@@ -744,9 +718,10 @@ export async function deletePresenceRecord(id: string): Promise<void> {
 export async function readPresenceRecords(): Promise<Record<string, unknown>[] | null> {
   try {
     if (rtdbConfig) {
-      const raw = await rtdbPresenceRequest<Record<string, Record<string, unknown>> | null>(
+      const raw = await rtdbRequest<Record<string, Record<string, unknown>> | null>(
         rtdbConfig,
         'GET',
+        'presence',
       );
       return raw ? Object.values(raw) : [];
     }

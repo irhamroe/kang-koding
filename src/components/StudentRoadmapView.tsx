@@ -160,6 +160,7 @@ export default function StudentRoadmapView({
   const [uiPreview, setUiPreview] = useState<UiPreviewPayload | null>(null);
   const [isUiUpdating, setIsUiUpdating] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState<boolean>(false);
   const [testRunResult, setTestRunResult] = useState<RunResult | null>(null);
   const [justUnlockedTitle, setJustUnlockedTitle] = useState<string | null>(null);
 
@@ -254,9 +255,9 @@ export default function StudentRoadmapView({
 
   // Live presence heartbeat untuk Monitor Siswa di halaman admin
   usePresenceHeartbeat(
-    authSession.role === 'student' && authSession.nis
+    authSession.role === 'student' && studentNis
       ? {
-          nis: authSession.nis,
+          nis: studentNis,
           nama: authSession.nama,
           kelas: authSession.kelas ?? '-',
           view: activeEntry ? 'module' : 'roadmap',
@@ -622,9 +623,26 @@ export default function StudentRoadmapView({
     }
   };
 
+  const handleRequestSubmitTask = () => {
+    if (!activeEntry || isTesting) return;
+    if (!code.trim()) {
+      setOutputSegments([
+        {
+          id: segSeqRef.current++,
+          kind: 'stderr',
+          text: 'Kode program masih kosong. Tulis kode terlebih dahulu sebelum mengumpulkan tugas.\n',
+        },
+      ]);
+      setRunStatus('error');
+      return;
+    }
+    setShowSubmitConfirm(true);
+  };
+
   const handleVerifyAndComplete = async () => {
     if (!activeEntry) return;
     const mod = activeEntry.module;
+    setShowSubmitConfirm(false);
     if (!code.trim()) {
       setOutputSegments([
         { id: segSeqRef.current++, kind: 'stderr', text: 'Kode program masih kosong.\n' },
@@ -638,9 +656,13 @@ export default function StudentRoadmapView({
     setTestRunResult(null);
     setJustUnlockedTitle(null);
 
+    const existingTerminalOutput = outputSegments.map((s) => s.text).join('').trim();
+
     try {
       const testCases = mod.testCases ?? [];
-      if (testCases.length === 0) {
+      let result: RunResult | null = null;
+
+      try {
         const resp = await fetch('/api/compile/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -648,91 +670,69 @@ export default function StudentRoadmapView({
             language: 'python',
             code,
             stdin: mod.sampleInput || '',
+            ...(testCases.length > 0 ? { testCases } : {}),
           }),
         });
-        const data = (await resp.json().catch(() => ({}))) as RunResult & {
+        const raw = (await resp.json().catch(() => ({}))) as RunResult & {
           fallbackBrowserPython?: boolean;
         };
-        const result = data.fallbackBrowserPython
-          ? await runBrowserTestCases(code, [
-              {
-                id: 'run',
-                label: 'Eksekusi Program',
-                input: mod.sampleInput || '',
-                expectedOutput: '',
-              },
-            ])
-          : data;
-
-        if (result.success) {
-          const outText =
-            result.stdout ||
-            result.testResults?.map((t) => `${t.label}: ${t.actualOutput}`).join('\n') ||
-            '';
-          await markModuleCompleted(mod, {
+        if (raw.fallbackBrowserPython || !resp.ok) {
+          result = await runBrowserTestCases(
             code,
-            output: outText,
-            passedTests: result.testResults?.filter((t) => t.passed).length ?? 1,
-            totalTests: result.testResults?.length ?? 1,
-          });
-          setTestRunResult({
-            ...result,
-            success: true,
-          });
+            testCases.length > 0
+              ? testCases
+              : [
+                  {
+                    id: 'run',
+                    label: 'Eksekusi Program',
+                    input: mod.sampleInput || '',
+                    expectedOutput: '',
+                  },
+                ],
+          );
         } else {
-          setTestRunResult(result);
+          result = raw;
         }
-        return;
+      } catch {
+        result = await runBrowserTestCases(
+          code,
+          testCases.length > 0
+            ? testCases
+            : [
+                {
+                  id: 'run',
+                  label: 'Eksekusi Program',
+                  input: mod.sampleInput || '',
+                  expectedOutput: '',
+                },
+              ],
+        );
       }
 
-      const resp = await fetch('/api/compile/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          language: 'python',
-          code,
-          stdin: mod.sampleInput || '',
-          testCases,
-        }),
+      if (result) {
+        setTestRunResult(result);
+      }
+
+      const testResults = Array.isArray(result?.testResults) ? result.testResults : [];
+      const passedTests = testResults.filter((t) => t.passed).length;
+      const totalTests = testResults.length > 0 ? testResults.length : testCases.length;
+      const outText =
+        (testResults.length > 0
+          ? testResults
+              .map(
+                (t) =>
+                  `[${t.passed ? 'LULUS' : 'CATATAN'}] ${t.label}: ${t.actualOutput || t.error || '(tanpa output)'}`,
+              )
+              .join('\n')
+          : result?.stdout || result?.stderr || result?.compileError || existingTerminalOutput) ||
+        '';
+
+      await markModuleCompleted(mod, {
+        code,
+        output: outText,
+        passedTests,
+        totalTests,
       });
-      const raw = (await resp.json().catch(() => ({}))) as RunResult & {
-        fallbackBrowserPython?: boolean;
-      };
-      const result = raw.fallbackBrowserPython
-        ? await runBrowserTestCases(code, testCases)
-        : raw;
-
-      setTestRunResult(result);
-      const passedAll =
-        Array.isArray(result.testResults) &&
-        result.testResults.length > 0 &&
-        result.testResults.every((t) => t.passed);
-
-      if (passedAll) {
-        const outText = result.testResults
-          ?.map((t) => `[${t.label}] ${t.actualOutput}`)
-          .join('\n') ?? '';
-        await markModuleCompleted(mod, {
-          code,
-          output: outText,
-          passedTests: result.testResults?.length ?? 0,
-          totalTests: result.testResults?.length ?? 0,
-        });
-      }
-    } catch {
-      const fallbackResult = await runBrowserTestCases(code, mod.testCases ?? []);
-      setTestRunResult(fallbackResult);
-      if (fallbackResult.success) {
-        const outText = fallbackResult.testResults
-          ?.map((t) => `[${t.label}] ${t.actualOutput}`)
-          .join('\n') ?? '';
-        await markModuleCompleted(mod, {
-          code,
-          output: outText,
-          passedTests: fallbackResult.testResults?.filter((t) => t.passed).length ?? 0,
-          totalTests: fallbackResult.testResults?.length ?? 0,
-        });
-      }
     } finally {
       setIsTesting(false);
     }
@@ -1166,17 +1166,11 @@ export default function StudentRoadmapView({
                   <button
                     type="button"
                     disabled={isTesting}
-                    onClick={handleVerifyAndComplete}
+                    onClick={handleRequestSubmitTask}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {isTesting
-                        ? 'Menguji Tugas...'
-                        : activeMod.testCases.length > 0
-                          ? 'Uji & Selesaikan Modul'
-                          : 'Tandai Selesai'}
-                    </span>
+                    <span>{isTesting ? 'Mengumpulkan Tugas...' : 'Kumpulkan Tugas'}</span>
                   </button>
                 </div>
               </div>
@@ -1327,7 +1321,7 @@ export default function StudentRoadmapView({
                       <AlertCircle className="h-4 w-4 text-slate-500" aria-hidden="true" />
                       <span>
                         {runDetail ||
-                          'Tekan "Jalankan" untuk mencoba kode, atau "Uji & Selesaikan Modul" untuk membuka materi berikutnya.'}
+                          'Tekan "Jalankan" untuk mencoba kode, atau "Kumpulkan Tugas" untuk mengirim jawaban ke pengajar & membuka materi berikutnya.'}
                       </span>
                     </div>
                   )}
@@ -1336,6 +1330,59 @@ export default function StudentRoadmapView({
           </section>
         </div>
       </div>
+
+      {/* Alert Konfirmasi Kumpulkan Tugas */}
+      {showSubmitConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="roadmap-submit-confirm-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="roadmap-submit-confirm-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Konfirmasi Kumpulkan Tugas
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                  Apakah Anda yakin ingin mengumpulkan jawaban tugas untuk modul{' '}
+                  <strong className="text-slate-900">{activeMod.title}</strong> ke pengajar?
+                </p>
+                <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Pastikan Anda sudah mencoba menjalankan kode dengan tombol <strong>Jalankan</strong> terlebih dahulu. Setelah dikumpulkan, jawaban akan tersimpan di halaman admin dan modul berikutnya akan terbuka.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isTesting}
+                onClick={() => setShowSubmitConfirm(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isTesting}
+                onClick={() => void handleVerifyAndComplete()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isTesting ? 'Mengumpulkan...' : 'Ya, Kumpulkan Tugas'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
