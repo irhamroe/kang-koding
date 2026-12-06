@@ -125,6 +125,44 @@ function sanitizeTestCases(raw: unknown): TestCase[] {
   return cleaned;
 }
 
+function resolveEffectiveCompletedModules(
+  student: {
+    completedModules?: string[];
+    moduleSubmissions?: Record<string, { code?: string }>;
+    moduleGrades?: Record<string, number>;
+  } | null | undefined,
+  validModuleIds?: Set<string>,
+): string[] {
+  if (!student) return [];
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  const add = (id: string) => {
+    const clean = id.trim();
+    if (!clean || seen.has(clean)) return;
+    if (validModuleIds && validModuleIds.size > 0 && !validModuleIds.has(clean)) return;
+    seen.add(clean);
+    merged.push(clean);
+  };
+  if (Array.isArray(student.completedModules)) {
+    for (const id of student.completedModules) add(id);
+  }
+  if (student.moduleSubmissions && typeof student.moduleSubmissions === 'object') {
+    for (const [id, sub] of Object.entries(student.moduleSubmissions)) {
+      if (sub && typeof sub.code === 'string' && sub.code.trim().length > 0) {
+        add(id);
+      }
+    }
+  }
+  if (student.moduleGrades && typeof student.moduleGrades === 'object') {
+    for (const [id, grade] of Object.entries(student.moduleGrades)) {
+      if (typeof grade === 'number' && !Number.isNaN(grade)) {
+        add(id);
+      }
+    }
+  }
+  return merged;
+}
+
 function sanitizeStringArray(raw: unknown, maxItems = 15, maxLen = 240): string[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -255,6 +293,7 @@ export async function createApiApp(): Promise<express.Express> {
     res.setHeader('Pragma', 'no-cache');
     const active = await listActivePresence();
     const modules = listLearningModules();
+    const validModuleIds = new Set(modules.map((m) => m.id));
     const moduleTitleById = new Map(modules.map((m) => [m.id, m.title]));
     const studentsByNis = new Map(listStudents().map((s) => [s.nis.toLowerCase(), s]));
     const now = Date.now();
@@ -264,8 +303,9 @@ export async function createApiApp(): Promise<express.Express> {
       totalModules: modules.length,
       presence: active.map((p) => {
         const student = studentsByNis.get(p.nis.toLowerCase());
-        const completedCount =
-          student?.completedModules?.length ?? p.completedCount ?? 0;
+        const completedCount = student
+          ? resolveEffectiveCompletedModules(student, validModuleIds).length
+          : (p.completedCount ?? 0);
         const secondsSinceSeen = Math.max(0, Math.round((now - new Date(p.lastSeen).getTime()) / 1000));
         return {
           ...p,
@@ -769,11 +809,10 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
     const student = findStudentByNis(nis);
+    const validModuleIds = new Set(listLearningModules().map((m) => m.id));
     res.json({
       found: Boolean(student),
-      completedModules: Array.isArray(student?.completedModules)
-        ? student.completedModules
-        : [],
+      completedModules: resolveEffectiveCompletedModules(student, validModuleIds),
     });
   });
 
@@ -815,18 +854,18 @@ export async function createApiApp(): Promise<express.Express> {
   app.get('/api/admin/learning/progress', requireTeacherAuth, (_req, res) => {
     const students = listStudents();
     const modules = listLearningModules();
+    const validModuleIds = new Set(modules.map((m) => m.id));
     const totalModules = modules.length;
 
     const progress = students.map((s) => {
-      const completed = Array.isArray(s.completedModules) ? s.completedModules : [];
+      const completed = resolveEffectiveCompletedModules(s, validModuleIds);
       const completedCount = completed.length;
       const percent =
         totalModules > 0 ? Math.round((completedCount / totalModules) * 100) : 0;
-      const lastCompletedTitle =
-        completed.length > 0
-          ? modules.find((m) => completed.includes(m.id))?.title ??
-            completed[completed.length - 1]
-          : '-';
+      const lastId = completed[completed.length - 1];
+      const lastCompletedTitle = lastId
+        ? modules.find((m) => m.id === lastId)?.title ?? lastId
+        : '-';
       return {
         nis: s.nis,
         nama: s.nama,
