@@ -2127,9 +2127,10 @@ export default function AdminDashboard({
           gradedModScores.push(g);
         }
       }
+      const totalMods = sortedLearningModules.length;
       const avgModules =
-        gradedModScores.length > 0
-          ? Math.round((gradedModScores.reduce((a, b) => a + b, 0) / gradedModScores.length) * 10) / 10
+        gradedModScores.length > 0 && totalMods > 0
+          ? Math.round((gradedModScores.reduce((a, b) => a + b, 0) / totalMods) * 10) / 10
           : null;
       const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
       const finalScore =
@@ -5493,9 +5494,10 @@ export default function AdminDashboard({
                   ))}
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  <strong>Nilai Akhir</strong> dihitung dengan rumus{' '}
+                  <strong>Rata²</strong> = jumlah nilai modul dibagi total {sortedLearningModules.length} modul ·{' '}
+                  <strong>Akhir</strong> ={' '}
                   <span className="font-mono font-semibold text-slate-700">
-                    (Rata-Rata Modul + Nilai Ujian) / 2
+                    (Rata² + Ujian) / 2
                   </span>{' '}
                   (komponen yang belum dinilai dihitung 0).
                 </p>
@@ -5507,29 +5509,43 @@ export default function AdminDashboard({
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <tr>
-                    <th className="px-4 py-3 whitespace-nowrap">Siswa &amp; NIS</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Kelas</th>
+                    <th className="px-3.5 py-3 whitespace-nowrap">Siswa</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap" title="Kelas">
+                      Kls
+                    </th>
                     {sortedLearningModules.map((mod, idx) => (
                       <th
                         key={mod.id}
                         title={mod.title}
-                        className="px-2.5 py-3 text-center whitespace-nowrap font-mono text-[11px] text-indigo-700"
+                        className="px-2 py-3 text-center whitespace-nowrap font-mono text-[11px] text-indigo-700"
                       >
                         M{idx + 1}
                       </th>
                     ))}
-                    <th className="px-3 py-3 text-right whitespace-nowrap text-indigo-800">
-                      Rata-Rata Modul
+                    <th
+                      className="px-2.5 py-3 text-right whitespace-nowrap text-indigo-800"
+                      title={`Rata-Rata Semua Modul (dibagi ${sortedLearningModules.length} modul)`}
+                    >
+                      Rata²
                     </th>
-                    <th className="px-3 py-3 text-right whitespace-nowrap text-blue-800">
-                      Nilai Ujian
+                    <th
+                      className="px-2.5 py-3 text-right whitespace-nowrap text-blue-800"
+                      title="Nilai Ujian"
+                    >
+                      Ujian
                     </th>
-                    <th className="px-3 py-3 text-right whitespace-nowrap text-slate-900">
-                      Nilai Akhir
+                    <th
+                      className="px-2.5 py-3 text-right whitespace-nowrap text-slate-900"
+                      title="Nilai Akhir = (Rata-Rata Modul + Nilai Ujian) / 2"
+                    >
+                      Akhir
                     </th>
-                    <th className="px-3 py-3 whitespace-nowrap">Ketuntasan KKM</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Status Ujian</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap" title="Ketuntasan KKM">
+                      KKM
+                    </th>
+                    <th className="px-3 py-3 whitespace-nowrap" title="Status Ujian">
+                      Status
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -5589,10 +5605,10 @@ export default function AdminDashboard({
                             </td>
                           );
                         })}
-                        <td className="px-3 py-3 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                        <td className="px-2.5 py-3 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
                           {avgModules !== null ? (
                             <span
-                              title={`Rata-rata dari ${gradedModulesCount} modul yang sudah dinilai`}
+                              title={`Total nilai dari ${gradedModulesCount}/${sortedLearningModules.length} modul dibagi ${sortedLearningModules.length} modul`}
                               className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-800"
                             >
                               {avgModules}
@@ -5676,42 +5692,13 @@ export default function AdminDashboard({
                             {s.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            {s.status === 'Dihentikan (Pelanggaran)' && (
-                              <button
-                                type="button"
-                                disabled={unlockingNis === s.nis || unlockingAllLocked}
-                                onClick={() => void handleUnlockExam(s.nis, s.nama)}
-                                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
-                              >
-                                <Unlock className="h-3 w-3" aria-hidden="true" />
-                                <span>{unlockingNis === s.nis ? 'Membuka...' : 'Buka Kunci'}</span>
-                              </button>
-                            )}
-                            {s.kodeTerakhir ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenInspectStudentExam(s)}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                <Code2 className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                                <span>Lihat Kode &amp; AI</span>
-                              </button>
-                            ) : (
-                              s.status !== 'Dihentikan (Pelanggaran)' && (
-                                <span className="text-xs text-slate-400">Belum ada</span>
-                              )
-                            )}
-                          </div>
-                        </td>
                       </tr>
                     );
                   })}
                   {filteredGrades.length === 0 && (
                     <tr>
                       <td
-                        colSpan={8 + sortedLearningModules.length}
+                        colSpan={7 + sortedLearningModules.length}
                         className="px-4 py-10 text-center text-sm text-slate-500"
                       >
                         Tidak ada data nilai sesuai filter yang dipilih.

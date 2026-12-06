@@ -193,9 +193,10 @@ function computeExportGrades(s: StudentRecord, modules: LearningModule[]) {
     const g = s.moduleGrades?.[mod.id];
     if (typeof g === 'number' && !Number.isNaN(g)) graded.push(g);
   }
+  const totalMods = modules.length;
   const avgModules =
-    graded.length > 0
-      ? Math.round((graded.reduce((a, b) => a + b, 0) / graded.length) * 10) / 10
+    graded.length > 0 && totalMods > 0
+      ? Math.round((graded.reduce((a, b) => a + b, 0) / totalMods) * 10) / 10
       : null;
   const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
   const finalScore =
