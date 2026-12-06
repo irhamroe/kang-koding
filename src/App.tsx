@@ -213,7 +213,7 @@ export default function App() {
   }, []);
 
   const isStudentExamMode = (() => {
-    if (!examSettings.examModeEnabled || authSession?.role !== 'student') return false;
+    if (authSession?.role !== 'student') return false;
     const studentKelas = (authSession.kelas ?? '').trim().toLowerCase();
     const activeExams = examPackages.filter((p) => p.active !== false);
     if (activeExams.length === 0) return false;

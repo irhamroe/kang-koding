@@ -1650,36 +1650,6 @@ export default function AdminDashboard({
     });
   }, [token, inspectingRoadmapStudent, loadModuleGrade]);
 
-  const handleToggleExamMode = async (nextExamMode: boolean) => {
-    if (!token) return;
-    setSavingSettings(true);
-    setBanner(null);
-    try {
-      const resp = await fetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ ...settings, examModeEnabled: nextExamMode }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setBanner({ type: 'error', text: data.error || 'Gagal mengganti mode belajar/ujian.' });
-        return;
-      }
-      setSettings(data.examSettings);
-      setBanner({
-        type: 'success',
-        text: nextExamMode
-          ? 'Mode Ujian DIAKTIFKAN — siswa yang login langsung masuk ke halaman Compiler Ujian.'
-          : 'Mode Belajar Mandiri (Roadmap Python) DIAKTIFKAN — siswa yang login melihat roadmap materi berurutan.',
-      });
-      onConfigUpdated();
-    } catch {
-      setBanner({ type: 'error', text: 'Gagal menghubungi server saat mengganti mode.' });
-    } finally {
-      setSavingSettings(false);
-    }
-  };
-
   // --- Settings Handlers ---
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2390,77 +2360,6 @@ export default function AdminDashboard({
                     {logs.length} total log tercatat
                   </p>
                 </div>
-              </div>
-            </div>
-
-            {/* Active App Mode Card (Roadmap Belajar vs Mode Ujian) */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="min-w-[240px] flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                      settings.examModeEnabled
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {settings.examModeEnabled
-                      ? 'Mode Ujian Aktif'
-                      : 'Mode Belajar Roadmap Aktif'}
-                  </span>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Tampilan Awal Saat Siswa Login
-                  </h3>
-                </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  {(() => {
-                    if (!settings.examModeEnabled) {
-                      return 'Saat ini Mode Belajar Mandiri aktif: siswa masuk ke Roadmap Python dan wajib menyelesaikan materi secara berurutan.';
-                    }
-                    const activeExams = examPackages.filter((p) => p.active !== false);
-                    if (activeExams.length === 0) {
-                      return 'Mode Ujian aktif, namun belum ada paket soal yang diaktifkan di Kelola Soal → Soal Ujian (siswa sementara tetap di Roadmap Belajar).';
-                    }
-                    const hasAllClasses = activeExams.some(
-                      (p) => !p.targetClasses || p.targetClasses.length === 0,
-                    );
-                    if (hasAllClasses) {
-                      return 'Mode Ujian aktif untuk Semua Kelas sesuai paket soal di Kelola Soal → Soal Ujian.';
-                    }
-                    const targetedClasses = Array.from(
-                      new Set(activeExams.flatMap((p) => p.targetClasses ?? [])),
-                    );
-                    return `Mode Ujian aktif khusus untuk kelas: ${targetedClasses.join(', ')}. Siswa kelas lain tetap lanjut mengerjakan Roadmap Belajar.`;
-                  })()}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={savingSettings}
-                  onClick={() => handleToggleExamMode(false)}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
-                    !settings.examModeEnabled
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Mode Roadmap Belajar</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={savingSettings}
-                  onClick={() => handleToggleExamMode(true)}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
-                    settings.examModeEnabled
-                      ? 'bg-blue-700 text-white shadow-sm'
-                      : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Aktifkan Mode Ujian</span>
-                </button>
               </div>
             </div>
 
@@ -5051,26 +4950,6 @@ export default function AdminDashboard({
                     }
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
                   />
-                </div>
-              </div>
-
-              <div className="border-t border-slate-200 pt-5">
-                <h3 className="text-sm font-bold text-slate-900">Mode Belajar &amp; Mode Ujian</h3>
-                <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
-                  <label className="flex items-start gap-3 text-sm text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.examModeEnabled)}
-                      onChange={(e) =>
-                        setSettings({ ...settings, examModeEnabled: e.target.checked })
-                      }
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
-                    />
-                    <span>
-                      <strong>Aktifkan Mode Ujian (Tampilkan Compiler Langsung saat Siswa Login):</strong>{' '}
-                      Jika dicentang, siswa langsung masuk ke halaman Compiler Ujian beserta pengawasan &amp; soal ujian. Jika tidak dicentang, siswa masuk ke halaman <strong>Roadmap Belajar Mandiri Python</strong>.
-                    </span>
-                  </label>
                 </div>
               </div>
 
