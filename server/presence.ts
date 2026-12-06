@@ -13,7 +13,7 @@ import {
 
 export type PresenceView = 'roadmap' | 'module' | 'exam' | 'compiler';
 export type PresenceRunStatus = 'idle' | 'running' | 'waiting_input' | 'success' | 'error';
-export type PresenceExamStage = 'lobby' | 'active' | 'finished';
+export type PresenceExamStage = 'lobby' | 'active' | 'finished' | 'locked';
 
 export interface PresenceRecord {
   nis: string;
@@ -59,7 +59,7 @@ function num(value: unknown): number | undefined {
 
 const VIEWS: PresenceView[] = ['roadmap', 'module', 'exam', 'compiler'];
 const RUN_STATUSES: PresenceRunStatus[] = ['idle', 'running', 'waiting_input', 'success', 'error'];
-const EXAM_STAGES: PresenceExamStage[] = ['lobby', 'active', 'finished'];
+const EXAM_STAGES: PresenceExamStage[] = ['lobby', 'active', 'finished', 'locked'];
 
 export function sanitizePresenceInput(raw: Record<string, unknown> | undefined): Omit<
   PresenceRecord,

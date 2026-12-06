@@ -307,12 +307,22 @@ export async function createApiApp(): Promise<express.Express> {
           ? resolveEffectiveCompletedModules(student, validModuleIds).length
           : (p.completedCount ?? 0);
         const secondsSinceSeen = Math.max(0, Math.round((now - new Date(p.lastSeen).getTime()) / 1000));
+        const examViolations =
+          p.view === 'exam'
+            ? Math.max(p.examViolations ?? 0, student?.pelanggaran ?? 0)
+            : p.examViolations;
+        const examStage =
+          p.view === 'exam' && student?.status === 'Dihentikan (Pelanggaran)'
+            ? 'locked'
+            : p.examStage;
         return {
           ...p,
           kelas: student?.kelas || p.kelas,
           moduleTitle: p.moduleTitle || (p.moduleId ? moduleTitleById.get(p.moduleId) : undefined),
           completedCount,
           totalModules: modules.length,
+          examViolations,
+          examStage,
           secondsSinceSeen,
           status: secondsSinceSeen <= 75 && p.tabVisible ? 'online' : 'idle',
         };

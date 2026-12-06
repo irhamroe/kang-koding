@@ -12,7 +12,7 @@ export interface PresencePayload {
   codeSnippet?: string;
   completedCount?: number;
   totalModules?: number;
-  examStage?: 'lobby' | 'active' | 'finished';
+  examStage?: 'lobby' | 'active' | 'finished' | 'locked';
   examSecondsLeft?: number;
   examViolations?: number;
   isFullscreen?: boolean;

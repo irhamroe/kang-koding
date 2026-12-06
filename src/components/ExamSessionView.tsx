@@ -210,16 +210,26 @@ export default function ExamSessionView({
           moduleTitle: participant
             ? participant.paket.title
             : finishedReport
-              ? `${finishedReport.participant.paket.title} (Selesai)`
+              ? finishedReport.terminated
+                ? `${finishedReport.participant.paket.title} (Terkunci · Pelanggaran)`
+                : `${finishedReport.participant.paket.title} (Selesai)`
               : lobbyPaket
                 ? `Lobi: ${lobbyPaket.title}`
                 : 'Lobi Persiapan Ujian',
           runStatus: participant ? (isSubmitting ? 'running' : 'idle') : undefined,
           codeLines: participant ? latestCodeRef.current.split('\n').length : undefined,
           codeSnippet: participant ? latestCodeRef.current.slice(0, 6000) : undefined,
-          examStage: participant ? 'active' : finishedReport ? 'finished' : 'lobby',
+          examStage: participant
+            ? 'active'
+            : finishedReport
+              ? finishedReport.terminated
+                ? 'locked'
+                : 'finished'
+              : verifiedInfo?.status === 'Dihentikan (Pelanggaran)'
+                ? 'locked'
+                : 'lobby',
           examSecondsLeft: participant ? secondsLeft : undefined,
-          examViolations: participant ? violations : undefined,
+          examViolations: participant || finishedReport ? violations : undefined,
           isFullscreen,
         }
       : null,

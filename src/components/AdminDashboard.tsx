@@ -100,7 +100,7 @@ interface LiveStudentPresence {
   codeSnippet?: string;
   completedCount: number;
   totalModules: number;
-  examStage?: 'lobby' | 'active' | 'finished';
+  examStage?: 'lobby' | 'active' | 'finished' | 'locked';
   examSecondsLeft?: number;
   examViolations?: number;
   isFullscreen?: boolean;
@@ -316,7 +316,7 @@ export default function AdminDashboard({
   const [examMonitorSearch, setExamMonitorSearch] = useState('');
   const [examMonitorClassFilter, setExamMonitorClassFilter] = useState('ALL');
   const [examMonitorStageFilter, setExamMonitorStageFilter] = useState<
-    'all' | 'active' | 'lobby' | 'finished'
+    'all' | 'active' | 'lobby' | 'finished' | 'locked'
   >('all');
   const [inspectingLiveStudent, setInspectingLiveStudent] = useState<LiveStudentPresence | null>(
     null,
@@ -2970,6 +2970,7 @@ export default function AdminDashboard({
                     [
                       { id: 'all', label: 'Semua' },
                       { id: 'active', label: 'Sedang Ujian' },
+                      { id: 'locked', label: 'Terkunci' },
                       { id: 'lobby', label: 'Di Lobi' },
                       { id: 'finished', label: 'Selesai' },
                     ] as const
@@ -3045,16 +3046,20 @@ export default function AdminDashboard({
                                 className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                                   stage === 'active'
                                     ? 'bg-emerald-100 text-emerald-800'
-                                    : stage === 'finished'
-                                      ? 'bg-blue-100 text-blue-800'
-                                      : 'bg-slate-100 text-slate-700'
+                                    : stage === 'locked'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : stage === 'finished'
+                                        ? 'bg-blue-100 text-blue-800'
+                                        : 'bg-slate-100 text-slate-700'
                                 }`}
                               >
                                 {stage === 'active'
                                   ? 'Sedang Ujian'
-                                  : stage === 'finished'
-                                    ? 'Selesai'
-                                    : 'Lobi Persiapan'}
+                                  : stage === 'locked'
+                                    ? 'Terkunci'
+                                    : stage === 'finished'
+                                      ? 'Selesai'
+                                      : 'Lobi Persiapan'}
                               </span>
                               {typeof p.codeLines === 'number' && stage === 'active' && (
                                 <span className="font-mono text-[11px] text-slate-500">
