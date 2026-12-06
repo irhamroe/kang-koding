@@ -2004,10 +2004,41 @@ export default function AdminDashboard({
     })
     .sort((a, b) => compareNatural(a.nama, b.nama) || compareNatural(a.nis, b.nis));
 
+  const computeGradeSummary = useCallback(
+    (s: StudentRecord) => {
+      const gradedModScores: number[] = [];
+      for (const mod of sortedLearningModules) {
+        const g = s.moduleGrades?.[mod.id];
+        if (typeof g === 'number' && !Number.isNaN(g)) {
+          gradedModScores.push(g);
+        }
+      }
+      const avgModules =
+        gradedModScores.length > 0
+          ? Math.round((gradedModScores.reduce((a, b) => a + b, 0) / gradedModScores.length) * 10) / 10
+          : null;
+      const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
+      const finalScore =
+        avgModules !== null && examScore !== null
+          ? Math.round(((avgModules + examScore) / 2) * 10) / 10
+          : avgModules !== null
+            ? avgModules
+            : examScore;
+      return {
+        avgModules,
+        gradedModulesCount: gradedModScores.length,
+        examScore,
+        finalScore,
+      };
+    },
+    [sortedLearningModules],
+  );
+
   const filteredGrades = filteredStudents.filter((s) => {
-    if (kkmFilter === 'pass') return typeof s.nilai === 'number' && s.nilai >= settings.kkm;
-    if (kkmFilter === 'remedial') return typeof s.nilai === 'number' && s.nilai < settings.kkm;
-    if (kkmFilter === 'ungraded') return s.nilai === null;
+    const { finalScore } = computeGradeSummary(s);
+    if (kkmFilter === 'pass') return finalScore !== null && finalScore >= settings.kkm;
+    if (kkmFilter === 'remedial') return finalScore !== null && finalScore < settings.kkm;
+    if (kkmFilter === 'ungraded') return finalScore === null;
     return true;
   });
 
@@ -5295,41 +5326,114 @@ export default function AdminDashboard({
               </div>
             </div>
 
+            {/* Module Legend & Final Score Formula */}
+            {sortedLearningModules.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <span className="font-bold text-slate-800">Keterangan Modul:</span>
+                  {sortedLearningModules.map((mod, idx) => (
+                    <span key={mod.id} className="inline-flex items-center gap-1">
+                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                        M{idx + 1}
+                      </span>
+                      <span className="text-slate-700">{mod.title}</span>
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  <strong>Nilai Akhir</strong> dihitung dari rata-rata <strong>Rata-Rata Modul</strong> dan{' '}
+                  <strong>Nilai Ujian</strong> (bila baru salah satu yang dinilai, ditampilkan nilai yang tersedia).
+                </p>
+              </div>
+            )}
+
             {/* Gradebook Table */}
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <tr>
-                    <th className="px-4 py-3">Siswa & NIS</th>
-                    <th className="px-4 py-3">Kelas</th>
-                    <th className="px-4 py-3">Paket Ujian</th>
-                    <th className="px-4 py-3 text-right">Nilai</th>
-                    <th className="px-4 py-3">Ketuntasan KKM</th>
-                    <th className="px-4 py-3">Status Ujian</th>
-                    <th className="px-4 py-3 text-right">Jawaban Kode</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Siswa &amp; NIS</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Kelas</th>
+                    {sortedLearningModules.map((mod, idx) => (
+                      <th
+                        key={mod.id}
+                        title={mod.title}
+                        className="px-2.5 py-3 text-center whitespace-nowrap font-mono text-[11px] text-indigo-700"
+                      >
+                        M{idx + 1}
+                      </th>
+                    ))}
+                    <th className="px-3 py-3 text-right whitespace-nowrap text-indigo-800">
+                      Rata-Rata Modul
+                    </th>
+                    <th className="px-3 py-3 text-right whitespace-nowrap text-blue-800">
+                      Nilai Ujian
+                    </th>
+                    <th className="px-3 py-3 text-right whitespace-nowrap text-slate-900">
+                      Nilai Akhir
+                    </th>
+                    <th className="px-3 py-3 whitespace-nowrap">Ketuntasan KKM</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Status Ujian</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filteredGrades.map((s) => {
+                    const { avgModules, gradedModulesCount, examScore, finalScore } =
+                      computeGradeSummary(s);
                     const kkmStatus =
-                      s.nilai === null
+                      finalScore === null
                         ? 'Belum Dinilai'
-                        : s.nilai >= settings.kkm
+                        : finalScore >= settings.kkm
                           ? 'Lulus KKM'
                           : 'Remedial';
                     return (
                       <tr key={s.nis} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           <div className="font-medium text-slate-900">{s.nama}</div>
                           <div className="font-mono text-xs text-slate-500">
                             {s.nis} · {s.bahasa === 'cpp' ? 'C++' : 'Python'}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{s.kelas}</td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {s.paketUjian || '-'}
+                        <td className="px-3 py-3 text-slate-600 whitespace-nowrap">{s.kelas}</td>
+                        {sortedLearningModules.map((mod) => {
+                          const mg = s.moduleGrades?.[mod.id];
+                          const hasGrade = typeof mg === 'number' && !Number.isNaN(mg);
+                          return (
+                            <td
+                              key={mod.id}
+                              title={`${mod.title}: ${hasGrade ? mg : 'Belum dinilai'}`}
+                              className="px-2.5 py-3 text-center font-mono text-xs tabular-nums"
+                            >
+                              {hasGrade ? (
+                                <span
+                                  className={`inline-flex min-w-[2rem] justify-center rounded-md px-1.5 py-0.5 font-semibold ${
+                                    mg >= settings.kkm
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : 'bg-amber-50 text-amber-700'
+                                  }`}
+                                >
+                                  {mg}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300">-</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="px-3 py-3 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                          {avgModules !== null ? (
+                            <span
+                              title={`Rata-rata dari ${gradedModulesCount} modul yang sudah dinilai`}
+                              className="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-800"
+                            >
+                              {avgModules}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">
+                        <td className="px-3 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
                           {editingGradeNis === s.nis ? (
                             <div className="inline-flex items-center gap-1">
                               <input
@@ -5353,16 +5457,36 @@ export default function AdminDashboard({
                               type="button"
                               onClick={() => {
                                 setEditingGradeNis(s.nis);
-                                setEditGradeVal(s.nilai !== null ? String(s.nilai) : '');
+                                setEditGradeVal(examScore !== null ? String(examScore) : '');
                               }}
-                              title="Klik untuk ubah nilai"
-                              className="text-slate-900 hover:text-blue-700 hover:underline"
+                              title="Klik untuk ubah nilai ujian"
+                              className="text-blue-700 hover:text-blue-900 hover:underline"
                             >
-                              {s.nilai !== null ? s.nilai : '-'}
+                              {examScore !== null ? examScore : '-'}
                             </button>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
+                        <td className="px-3 py-3 text-right font-mono text-sm font-extrabold tabular-nums whitespace-nowrap">
+                          {finalScore !== null ? (
+                            <span
+                              title={
+                                avgModules !== null && examScore !== null
+                                  ? `(${avgModules} + ${examScore}) / 2 = ${finalScore}`
+                                  : 'Nilai sementara berdasarkan komponen yang sudah dinilai'
+                              }
+                              className={`inline-flex rounded-lg px-2.5 py-0.5 ${
+                                finalScore >= settings.kkm
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {finalScore}
+                            </span>
+                          ) : (
+                            <span className="font-normal text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-xs font-semibold whitespace-nowrap">
                           <span
                             className={
                               kkmStatus === 'Lulus KKM'
@@ -5375,7 +5499,7 @@ export default function AdminDashboard({
                             {kkmStatus}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
+                        <td className="px-3 py-3 text-xs font-semibold whitespace-nowrap">
                           <span
                             className={
                               s.status === 'Dihentikan (Pelanggaran)'
@@ -5388,7 +5512,7 @@ export default function AdminDashboard({
                             {s.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {s.status === 'Dihentikan (Pelanggaran)' && (
                               <button
@@ -5422,7 +5546,10 @@ export default function AdminDashboard({
                   })}
                   {filteredGrades.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
+                      <td
+                        colSpan={8 + sortedLearningModules.length}
+                        className="px-4 py-10 text-center text-sm text-slate-500"
+                      >
                         Tidak ada data nilai sesuai filter yang dipilih.
                       </td>
                     </tr>

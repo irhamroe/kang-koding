@@ -1866,9 +1866,10 @@ export async function createApiApp(): Promise<express.Express> {
   app.get('/api/students/export', requireTeacherAuth, async (req, res) => {
     const format = req.query.format === 'xlsx' ? 'xlsx' : 'csv';
     const students = listStudents();
+    const modules = listLearningModules();
 
     if (format === 'xlsx') {
-      const buf = await buildStudentsXlsx(students);
+      const buf = await buildStudentsXlsx(students, modules);
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1878,7 +1879,7 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
 
-    const csvBuf = buildStudentsCsv(students);
+    const csvBuf = buildStudentsCsv(students, modules);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="rekap-nilai-kodesma.csv"');
     res.send(csvBuf);

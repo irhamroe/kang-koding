@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { ActivityLogEntry, CodeSubmission, ExamStatus, Language, StudentRecord } from './types.ts';
+import type { ActivityLogEntry, CodeSubmission, ExamStatus, Language, LearningModule, StudentRecord } from './types.ts';
 
 function sanitizeSpreadsheetCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return '';
@@ -187,28 +187,62 @@ export async function parseStudentsFile(
   return mapTableRowsToStudents(table);
 }
 
-export function buildStudentsCsv(students: StudentRecord[]): Buffer {
+function computeExportGrades(s: StudentRecord, modules: LearningModule[]) {
+  const graded: number[] = [];
+  for (const mod of modules) {
+    const g = s.moduleGrades?.[mod.id];
+    if (typeof g === 'number' && !Number.isNaN(g)) graded.push(g);
+  }
+  const avgModules =
+    graded.length > 0
+      ? Math.round((graded.reduce((a, b) => a + b, 0) / graded.length) * 10) / 10
+      : null;
+  const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
+  const finalScore =
+    avgModules !== null && examScore !== null
+      ? Math.round(((avgModules + examScore) / 2) * 10) / 10
+      : avgModules !== null
+        ? avgModules
+        : examScore;
+  return { avgModules, examScore, finalScore };
+}
+
+export function buildStudentsCsv(
+  students: StudentRecord[],
+  modules: LearningModule[] = [],
+): Buffer {
+  const sortedModules = [...modules].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const headers = [
     'NIS',
     'Nama Lengkap',
     'Kelas',
     'Bahasa',
-    'Nilai',
+    ...sortedModules.map((m, idx) => `M${idx + 1} - ${m.title}`),
+    'Rata-Rata Modul',
+    'Nilai Ujian',
+    'Nilai Akhir',
     'Pelanggaran',
     'Status Ujian',
     'Paket Ujian',
     'Waktu Selesai',
   ];
-  const lines = [headers.join(',')];
+  const lines = [headers.map((h) => escapeCsvCell(h)).join(',')];
 
   for (const s of students) {
+    const { avgModules, examScore, finalScore } = computeExportGrades(s, sortedModules);
     lines.push(
       [
         escapeCsvCell(s.nis),
         escapeCsvCell(s.nama),
         escapeCsvCell(s.kelas),
         escapeCsvCell(s.bahasa === 'cpp' ? 'C++' : 'Python'),
-        escapeCsvCell(s.nilai !== null ? s.nilai : '-'),
+        ...sortedModules.map((m) => {
+          const g = s.moduleGrades?.[m.id];
+          return escapeCsvCell(typeof g === 'number' && !Number.isNaN(g) ? g : '-');
+        }),
+        escapeCsvCell(avgModules !== null ? avgModules : '-'),
+        escapeCsvCell(examScore !== null ? examScore : '-'),
+        escapeCsvCell(finalScore !== null ? finalScore : '-'),
         escapeCsvCell(s.pelanggaran),
         escapeCsvCell(s.status),
         escapeCsvCell(s.paketUjian ?? '-'),
@@ -221,7 +255,11 @@ export function buildStudentsCsv(students: StudentRecord[]): Buffer {
   return Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf-8');
 }
 
-export async function buildStudentsXlsx(students: StudentRecord[]): Promise<Buffer> {
+export async function buildStudentsXlsx(
+  students: StudentRecord[],
+  modules: LearningModule[] = [],
+): Promise<Buffer> {
+  const sortedModules = [...modules].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KodeSMA';
   workbook.created = new Date();
@@ -232,7 +270,14 @@ export async function buildStudentsXlsx(students: StudentRecord[]): Promise<Buff
     { header: 'Nama Lengkap', key: 'nama', width: 28 },
     { header: 'Kelas', key: 'kelas', width: 14 },
     { header: 'Bahasa', key: 'bahasa', width: 12 },
-    { header: 'Nilai', key: 'nilai', width: 10 },
+    ...sortedModules.map((_m, idx) => ({
+      header: `M${idx + 1}`,
+      key: `mod_${idx}`,
+      width: 10,
+    })),
+    { header: 'Rata-Rata Modul', key: 'avgModules', width: 16 },
+    { header: 'Nilai Ujian', key: 'examScore', width: 13 },
+    { header: 'Nilai Akhir', key: 'finalScore', width: 13 },
     { header: 'Pelanggaran', key: 'pelanggaran', width: 14 },
     { header: 'Status Ujian', key: 'status', width: 26 },
     { header: 'Paket Ujian', key: 'paket', width: 32 },
@@ -250,12 +295,21 @@ export async function buildStudentsXlsx(students: StudentRecord[]): Promise<Buff
   headerRow.height = 24;
 
   for (const s of students) {
+    const { avgModules, examScore, finalScore } = computeExportGrades(s, sortedModules);
+    const modCols: Record<string, string | number> = {};
+    sortedModules.forEach((m, idx) => {
+      const g = s.moduleGrades?.[m.id];
+      modCols[`mod_${idx}`] = typeof g === 'number' && !Number.isNaN(g) ? g : '-';
+    });
     sheet.addRow({
       nis: sanitizeSpreadsheetCell(s.nis),
       nama: sanitizeSpreadsheetCell(s.nama),
       kelas: sanitizeSpreadsheetCell(s.kelas),
       bahasa: s.bahasa === 'cpp' ? 'C++' : 'Python',
-      nilai: s.nilai !== null ? s.nilai : '-',
+      ...modCols,
+      avgModules: avgModules !== null ? avgModules : '-',
+      examScore: examScore !== null ? examScore : '-',
+      finalScore: finalScore !== null ? finalScore : '-',
       pelanggaran: s.pelanggaran,
       status: sanitizeSpreadsheetCell(s.status),
       paket: sanitizeSpreadsheetCell(s.paketUjian ?? '-'),
