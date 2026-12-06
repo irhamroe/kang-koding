@@ -38,13 +38,32 @@ interface ExamSessionViewProps {
   onExitToWelcome: () => void;
 }
 
+interface ExamAiGradeFeedback {
+  score: number;
+  summary: string;
+  teacherFeedback?: string;
+  strengths: string[];
+  improvements: string[];
+  criteria: Array<{
+    label: string;
+    score: number;
+    maxScore: number;
+    note: string;
+  }>;
+  model?: string;
+  mode?: 'gemini' | 'local';
+  warning?: string;
+}
+
 interface FinishedExamReport {
   terminated: boolean;
   timedOut?: boolean;
   reason: string;
-  score: number;
-  passedCount: number;
+  showResultDirectly: boolean;
+  score: number | null;
+  passedCount: number | null;
   totalTests: number;
+  aiGrade?: ExamAiGradeFeedback | null;
   participant: ActiveExamParticipant;
 }
 
@@ -240,30 +259,42 @@ export default function ExamSessionView({
         });
 
         const data = (await resp.json()) as {
-          score?: number;
-          passedCount?: number;
+          showResultDirectly?: boolean;
+          score?: number | null;
+          passedCount?: number | null;
           totalTests?: number;
+          aiGrade?: ExamAiGradeFeedback | null;
         };
+
+        const showResultDirectly =
+          typeof data.showResultDirectly === 'boolean'
+            ? data.showResultDirectly
+            : examSettings?.showExamResultDirectly !== false;
 
         setFinishedReport({
           terminated: options.terminated,
           timedOut: options.timedOut,
           reason: options.reason,
-          score: data.score ?? 0,
-          passedCount: data.passedCount ?? 0,
+          showResultDirectly,
+          score: showResultDirectly ? (data.score ?? 0) : null,
+          passedCount: showResultDirectly ? (data.passedCount ?? 0) : null,
           totalTests: data.totalTests ?? part.paket.testCases.length,
+          aiGrade: showResultDirectly ? (data.aiGrade ?? null) : null,
           participant: part,
         });
         setParticipant(null);
         triggerCrossTabSyncNotice();
       } catch {
+        const showResultDirectly = examSettings?.showExamResultDirectly !== false;
         setFinishedReport({
           terminated: options.terminated,
           timedOut: options.timedOut,
           reason: options.reason,
-          score: 0,
-          passedCount: 0,
+          showResultDirectly,
+          score: showResultDirectly ? 0 : null,
+          passedCount: showResultDirectly ? 0 : null,
           totalTests: part.paket.testCases.length,
+          aiGrade: null,
           participant: part,
         });
         setParticipant(null);
@@ -272,7 +303,7 @@ export default function ExamSessionView({
         terminatingRef.current = false;
       }
     },
-    [],
+    [examSettings?.showExamResultDirectly],
   );
 
   // Strict Anti-Cheat Listeners (Tab Switch, Window Blur, Fullscreen Exit, DevTools Shortcuts)
@@ -494,8 +525,11 @@ export default function ExamSessionView({
 
   // --- STATE 1: FINISHED OR TERMINATED REPORT ---
   if (finishedReport) {
+    const kkm = examSettings?.kkm ?? 75;
+    const aiGrade = finishedReport.aiGrade;
+
     return (
-      <main className="mx-auto max-w-2xl px-6 py-12">
+      <main className="mx-auto max-w-3xl px-6 py-10">
         <div
           className={`rounded-xl border bg-white p-8 ${
             finishedReport.terminated ? 'border-red-300' : 'border-emerald-300'
@@ -531,7 +565,9 @@ export default function ExamSessionView({
                   ? 'Sistem keamanan mendeteksi aktivitas yang melanggar aturan ujian. Editor telah dikunci, kode terakhir Anda disimpan otomatis, dan insiden ini telah dicatat pada Log Aktivitas Pengawas.'
                   : finishedReport.timedOut
                     ? 'Durasi ujian telah berakhir sehingga kode terakhir Anda otomatis dikirim ke server dan ujian dianggap selesai.'
-                    : 'Seluruh kode sumber Anda telah dinilai secara otomatis oleh server dan direkap ke daftar nilai pengajar.'}
+                    : finishedReport.showResultDirectly
+                      ? 'Seluruh kode sumber Anda telah dikoreksi secara otomatis dan direkap ke daftar nilai pengajar.'
+                      : 'Jawaban Anda telah berhasil disimpan dan dikoreksi secara otomatis oleh sistem. Nilai akhir akan diumumkan oleh pengajar.'}
               </p>
             </div>
           </div>
@@ -542,32 +578,142 @@ export default function ExamSessionView({
             </div>
           )}
 
-          <div className="mt-6 grid grid-cols-2 gap-4 border-y border-slate-200 py-5 sm:grid-cols-4">
-            <div>
-              <p className="text-xs text-slate-500">Peserta</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {finishedReport.participant.nama}
-              </p>
+          {finishedReport.showResultDirectly ? (
+            <>
+              <div className="mt-6 grid grid-cols-2 gap-4 border-y border-slate-200 py-5 sm:grid-cols-4">
+                <div>
+                  <p className="text-xs text-slate-500">Peserta</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {finishedReport.participant.nama}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">NIS / Kelas</p>
+                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                    {finishedReport.participant.nis} · {finishedReport.participant.kelas}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Status Ketuntasan</p>
+                  <p className="mt-1.5">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        (finishedReport.score ?? 0) >= kkm
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {(finishedReport.score ?? 0) >= kkm
+                        ? `Tuntas (≥ ${kkm})`
+                        : `Belum Tuntas (< ${kkm})`}
+                    </span>
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Nilai Akhir</p>
+                  <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-violet-700">
+                    {finishedReport.score ?? 0}
+                    <span className="ml-1 text-xs font-medium text-slate-400">/ 100</span>
+                  </p>
+                </div>
+              </div>
+
+              {aiGrade && (
+                <div className="mt-6 space-y-4">
+                  {aiGrade.summary && (
+                    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm leading-relaxed text-slate-700 shadow-2xs">
+                      {aiGrade.summary}
+                    </div>
+                  )}
+
+                  {aiGrade.criteria.length > 0 && (
+                    <div className="overflow-hidden rounded-xl border border-violet-200 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-violet-100/70 text-[11px] font-bold tracking-wider text-violet-800 uppercase">
+                          <tr>
+                            <th className="px-4 py-2.5">Kriteria</th>
+                            <th className="px-4 py-2.5 text-center">Nilai</th>
+                            <th className="px-4 py-2.5">Catatan</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {aiGrade.criteria.map((c, idx) => (
+                            <tr key={idx}>
+                              <td className="px-4 py-3 font-medium text-slate-800">{c.label}</td>
+                              <td className="px-4 py-3 text-center font-mono font-bold tabular-nums text-violet-700">
+                                {c.score}/{c.maxScore}
+                              </td>
+                              <td className="px-4 py-3 leading-relaxed text-slate-600">
+                                {c.note || '-'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3.5">
+                      <p className="mb-1.5 text-[11px] font-bold tracking-wider text-emerald-700 uppercase">
+                        Kelebihan
+                      </p>
+                      {aiGrade.strengths.length > 0 ? (
+                        <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-700">
+                          {aiGrade.strengths.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs italic text-slate-500">
+                          Belum ada poin kelebihan spesifik yang tercatat.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5">
+                      <p className="mb-1.5 text-[11px] font-bold tracking-wider text-amber-700 uppercase">
+                        Perlu Diperbaiki
+                      </p>
+                      {aiGrade.improvements.length > 0 ? (
+                        <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-700">
+                          {aiGrade.improvements.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs italic text-slate-500">
+                          Tidak ada perbaikan besar yang diperlukan — pertahankan kerapian kode dan
+                          uji kasus tepi lainnya.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="mt-6 grid grid-cols-1 gap-4 border-y border-slate-200 py-5 sm:grid-cols-3">
+              <div>
+                <p className="text-xs text-slate-500">Peserta</p>
+                <p className="mt-1 text-sm font-semibold text-slate-900">
+                  {finishedReport.participant.nama}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">NIS / Kelas</p>
+                <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                  {finishedReport.participant.nis} · {finishedReport.participant.kelas}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Status Nilai</p>
+                <p className="mt-1 text-sm font-semibold text-slate-700">
+                  Tersimpan di Pengajar
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-slate-500">NIS / Kelas</p>
-              <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
-                {finishedReport.participant.nis} · {finishedReport.participant.kelas}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Kasus Uji Lulus</p>
-              <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-900">
-                {finishedReport.passedCount} / {finishedReport.totalTests}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Nilai Tersimpan</p>
-              <p className="mt-1 font-mono text-xl font-bold tabular-nums text-blue-700">
-                {finishedReport.score}
-              </p>
-            </div>
-          </div>
+          )}
 
           <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
             <button
@@ -654,7 +800,7 @@ export default function ExamSessionView({
                 className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:bg-slate-300"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isSubmitting ? 'Mengumpulkan...' : 'Selesai & Kumpulkan'}</span>
+                <span>{isSubmitting ? 'Menilai & Mengumpulkan...' : 'Selesai & Kumpulkan'}</span>
               </button>
             </div>
           </div>

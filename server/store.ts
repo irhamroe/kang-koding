@@ -1137,6 +1137,10 @@ export function updateExamSettings(
       typeof partial.allowDebugInExam === 'boolean'
         ? partial.allowDebugInExam
         : store.examSettings.allowDebugInExam,
+    showExamResultDirectly:
+      typeof partial.showExamResultDirectly === 'boolean'
+        ? partial.showExamResultDirectly
+        : store.examSettings.showExamResultDirectly !== false,
     geminiApiKey: nextGeminiKey,
   };
   persistStore(store);
@@ -1214,6 +1218,8 @@ export function createSubmission(input: {
   executionTimeMs?: number;
   status: 'Sukses' | 'Error' | 'Belum Dijalankan';
   pelanggaran: number;
+  nilaiGuru?: number | null;
+  catatanGuru?: string;
 }): CodeSubmission {
   const store = ensureStoreLoaded();
   const created: CodeSubmission = {
@@ -1232,7 +1238,14 @@ export function createSubmission(input: {
         : undefined,
     status: input.status,
     pelanggaran: Math.max(0, Math.round(input.pelanggaran)),
-    nilaiGuru: null,
+    nilaiGuru:
+      typeof input.nilaiGuru === 'number' && !Number.isNaN(input.nilaiGuru)
+        ? Math.max(0, Math.min(100, Math.round(input.nilaiGuru)))
+        : null,
+    catatanGuru:
+      typeof input.catatanGuru === 'string' && input.catatanGuru.trim()
+        ? input.catatanGuru.trim().slice(0, 2000)
+        : undefined,
   };
 
   store.submissions.unshift(created);

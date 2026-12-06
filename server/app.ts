@@ -74,6 +74,7 @@ import type {
   LearningModule,
   LogSeverity,
   TestCase,
+  TestCaseResult,
 } from './types.ts';
 
 function requireTeacherAuth(
@@ -569,6 +570,7 @@ export async function createApiApp(): Promise<express.Express> {
     const totalTests = testCases.length;
     let executionOutput = typeof req.body?.output === 'string' ? req.body.output : '';
     let execStatus: 'Sukses' | 'Error' | 'Belum Dijalankan' = code.trim() ? 'Sukses' : 'Belum Dijalankan';
+    let evaluatedTestResults: TestCaseResult[] | undefined;
 
     if (code.trim() && testCases.length > 0 && !process.env.VERCEL) {
       const runResult = await runCode(
@@ -579,6 +581,7 @@ export async function createApiApp(): Promise<express.Express> {
         extractExtraOptions(req.body),
       );
       if (runResult.testResults) {
+        evaluatedTestResults = runResult.testResults;
         passedCount = runResult.testResults.filter((t) => t.passed).length;
         score = Math.round((passedCount / testCases.length) * 100);
         executionOutput = runResult.testResults
@@ -589,6 +592,35 @@ export async function createApiApp(): Promise<express.Express> {
         executionOutput = runResult.compileError || runResult.stderr;
         execStatus = 'Error';
       }
+    }
+
+    // Koreksi otomatis oleh AI (dengan rubrik, kelebihan & perlu diperbaiki)
+    const examSettings = getExamSettings();
+    let aiGrade = null;
+    try {
+      aiGrade = await generateAiGrade({
+        kategoriTugas: 'ujian',
+        judul: paketUjian,
+        bahasa: language,
+        deskripsiSoal: serverPkg?.description,
+        instruksiSoal: serverPkg?.instructions,
+        sampleInput: serverPkg?.sampleInput,
+        sampleOutput: serverPkg?.sampleOutput,
+        testCases,
+        testResults: evaluatedTestResults,
+        kodeSiswa: code,
+        outputSiswa: executionOutput,
+        statusEksekusi: execStatus,
+        pelanggaran,
+        kkm: examSettings.kkm,
+        apiKeyOverride: examSettings.geminiApiKey,
+      });
+      if (typeof aiGrade.score === 'number' && !Number.isNaN(aiGrade.score)) {
+        score = Math.max(0, Math.min(100, Math.round(aiGrade.score)));
+      }
+    } catch {
+      // Tetap gunakan skor fallback apabila evaluator AI gagal tak terduga
+      aiGrade = null;
     }
 
     const status: ExamStatus = terminated ? 'Dihentikan (Pelanggaran)' : 'Selesai';
@@ -617,6 +649,8 @@ export async function createApiApp(): Promise<express.Express> {
           (violationReason ? `Catatan sesi: ${violationReason}` : ''),
         status: execStatus,
         pelanggaran,
+        nilaiGuru: score,
+        catatanGuru: aiGrade?.teacherFeedback || aiGrade?.summary || undefined,
       });
     }
 
@@ -632,18 +666,21 @@ export async function createApiApp(): Promise<express.Express> {
           : 'Ujian Selesai',
       tingkat: terminated ? 'critical' : isTimeout ? 'warning' : 'normal',
       detail: terminated
-        ? `Ujian dihentikan otomatis (${violationReason || 'Pelanggaran keamanan'}). Lulus ${passedCount}/${totalTests} uji, nilai tersimpan: ${score}.`
+        ? `Ujian dihentikan otomatis (${violationReason || 'Pelanggaran keamanan'}). Nilai koreksi otomatis: ${score}.`
         : isTimeout
-          ? `Waktu ujian habis untuk ${paketUjian}. Jawaban terkirim otomatis dan ujian dianggap selesai (lulus ${passedCount}/${totalTests} uji, nilai: ${score}).`
-          : `Peserta menyelesaikan ${paketUjian}. Lulus ${passedCount}/${totalTests} kasus uji, nilai otomatis: ${score}.`,
+          ? `Waktu ujian habis untuk ${paketUjian}. Jawaban terkirim otomatis dan dikoreksi AI dengan nilai: ${score}.`
+          : `Peserta menyelesaikan ${paketUjian}. Nilai koreksi otomatis AI: ${score}.`,
     });
 
+    const showResultDirectly = examSettings.showExamResultDirectly !== false;
     res.json({
       ok: true,
-      score,
-      passedCount,
+      showResultDirectly,
+      score: showResultDirectly ? score : null,
+      passedCount: showResultDirectly ? passedCount : null,
       totalTests,
       status,
+      aiGrade: showResultDirectly ? aiGrade : null,
       student: updatedStudent,
     });
   });
@@ -1517,6 +1554,7 @@ export async function createApiApp(): Promise<express.Express> {
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,
       allowDebugInExam: req.body?.allowDebugInExam,
+      showExamResultDirectly: req.body?.showExamResultDirectly,
       geminiApiKey: typeof req.body?.geminiApiKey === 'string' ? req.body.geminiApiKey : undefined,
       clearGeminiApiKey: Boolean(req.body?.clearGeminiApiKey),
     });

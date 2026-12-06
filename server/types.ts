@@ -163,6 +163,7 @@ export interface ExamSettings {
   strictTabSwitch: boolean;
   blockClipboard: boolean;
   allowDebugInExam: boolean;
+  showExamResultDirectly?: boolean;
   geminiApiKey?: string;
 }
 

@@ -169,6 +169,7 @@ export default function AdminDashboard({
     strictTabSwitch: true,
     blockClipboard: true,
     allowDebugInExam: true,
+    showExamResultDirectly: true,
   });
 
   const [loadingData, setLoadingData] = useState(false);
@@ -5129,6 +5130,20 @@ export default function AdminDashboard({
                     />
                     <span>
                       <strong>Izinkan Fitur Debugger saat Ujian:</strong> Membolehkan siswa menelusuri langkah variabel pada kode mereka sendiri saat mengerjakan soal ujian.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-3 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={settings.showExamResultDirectly !== false}
+                      onChange={(e) =>
+                        setSettings({ ...settings, showExamResultDirectly: e.target.checked })
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <span>
+                      <strong>Tampilkan Nilai &amp; Rubrik AI Langsung Setelah Ujian:</strong> Jika aktif, siswa langsung melihat nilai akhir, rubrik penilaian, kelebihan, dan hal yang perlu diperbaiki segera setelah mengumpulkan ujian. Jika nonaktif, jawaban tetap dikoreksi otomatis oleh AI dan tersimpan di halaman admin, namun tidak ditampilkan kepada siswa.
                     </span>
                   </label>
                 </div>

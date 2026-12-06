@@ -11,6 +11,7 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
   strictTabSwitch: true,
   blockClipboard: true,
   allowDebugInExam: true,
+  showExamResultDirectly: true,
 };
 
 export const DEFAULT_LEARNING_MODULES: LearningModule[] = [

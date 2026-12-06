@@ -165,6 +165,7 @@ export interface ExamSettings {
   strictTabSwitch: boolean;
   blockClipboard: boolean;
   allowDebugInExam: boolean;
+  showExamResultDirectly?: boolean;
 }
 
 export interface LibraryCatalogItem {
