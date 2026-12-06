@@ -72,27 +72,60 @@ async function runBrowserTestCases(
     let cursor = 0;
     let out = '';
     let err = '';
+    const t0 = Date.now();
 
     const single = await new Promise<{ success: boolean; ms: number }>((resolve) => {
-      const ctrl = startBrowserPythonInteractive(source, {
-        onStdout: (txt) => {
-          out += txt;
-        },
-        onStderr: (txt) => {
-          err += txt;
-        },
-        onInputRequest: () => {
-          if (cursor < lines.length) {
-            ctrl.submitInput(lines[cursor++]);
-          } else {
-            err += '\nEOFError: Program meminta input() melebihi data uji.\n';
-            ctrl.stop();
-          }
-        },
-        onDone: (res) => {
-          resolve({ success: res.success && !res.stopped, ms: res.executionTimeMs });
-        },
-      });
+      let settled = false;
+      let ctrl: BrowserPythonController | null = null;
+      const finish = (value: { success: boolean; ms: number }) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(value);
+      };
+
+      const timer = window.setTimeout(() => {
+        err += '\nEksekusi melebihi batas waktu (4 detik).\n';
+        try {
+          ctrl?.stop();
+        } catch {
+          // Ignore stop error
+        }
+        finish({ success: false, ms: Date.now() - t0 });
+      }, 4000);
+
+      try {
+        ctrl = startBrowserPythonInteractive(source, {
+          onStdout: (txt) => {
+            out += txt;
+          },
+          onStderr: (txt) => {
+            err += txt;
+          },
+          onInputRequest: () => {
+            if (cursor < lines.length) {
+              const nextVal = lines[cursor++];
+              queueMicrotask(() => {
+                if (!settled) ctrl?.submitInput(nextVal);
+              });
+            } else {
+              err += '\nEOFError: Program meminta input() melebihi data uji.\n';
+              try {
+                ctrl?.stop();
+              } catch {
+                // Ignore stop error
+              }
+              finish({ success: false, ms: Date.now() - t0 });
+            }
+          },
+          onDone: (res) => {
+            finish({ success: res.success && !res.stopped, ms: res.executionTimeMs });
+          },
+        });
+      } catch (e) {
+        err += `\n${e instanceof Error ? e.message : String(e)}\n`;
+        finish({ success: false, ms: Date.now() - t0 });
+      }
     });
 
     totalMs += single.ms;
@@ -663,16 +696,19 @@ export default function StudentRoadmapView({
       let result: RunResult | null = null;
 
       try {
+        const controller = new AbortController();
+        const fetchTimer = window.setTimeout(() => controller.abort(), 8000);
         const resp = await fetch('/api/compile/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             language: 'python',
             code,
             stdin: mod.sampleInput || '',
             ...(testCases.length > 0 ? { testCases } : {}),
           }),
-        });
+        }).finally(() => window.clearTimeout(fetchTimer));
         const raw = (await resp.json().catch(() => ({}))) as RunResult & {
           fallbackBrowserPython?: boolean;
         };
