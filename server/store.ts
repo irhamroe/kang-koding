@@ -905,7 +905,7 @@ export function updateStudentExamResult(params: {
   nama: string;
   kelas: string;
   bahasa: Language;
-  nilai: number;
+  nilai: number | null;
   pelanggaran: number;
   status: ExamStatus;
   paketUjian: string;

@@ -621,21 +621,21 @@ export default function ExamSessionView({
                 }`}
               >
                 {finishedReport.terminated
-                  ? 'Peringatan Integritas Ujian · Sesi Dihentikan Otomatis'
+                  ? 'Peringatan Integritas Ujian · Akses Ujian Dikunci'
                   : finishedReport.timedOut
                     ? 'Waktu Ujian Habis · Terkirim Otomatis & Selesai'
                     : 'Pengumpulan Berhasil · Ujian Selesai'}
               </p>
               <h1 className="mt-1 text-2xl font-bold text-slate-900">
                 {finishedReport.terminated
-                  ? 'Sesi Ujian Anda Telah Dihentikan'
+                  ? 'Akses Ujian Anda Sedang Dikunci'
                   : finishedReport.timedOut
                     ? 'Waktu Habis — Jawaban Terkirim Otomatis'
                     : 'Jawaban Ujian Berhasil Dikumpulkan'}
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 {finishedReport.terminated
-                  ? 'Sistem keamanan mendeteksi aktivitas yang melanggar aturan ujian. Editor telah dikunci, kode terakhir Anda disimpan otomatis, dan insiden ini telah dicatat pada Log Aktivitas Pengawas.'
+                  ? 'Anda telah mencapai batas 4 kali pelanggaran selama ujian. Akses ujian dikunci sementara dan belum dinilai. Silakan hubungi pengawas/admin untuk membuka kunci akses ujian agar Anda dapat masuk kembali.'
                   : finishedReport.timedOut
                     ? 'Durasi ujian telah berakhir sehingga kode terakhir Anda otomatis dikirim ke server dan ujian dianggap selesai.'
                     : finishedReport.showResultDirectly
@@ -780,9 +780,17 @@ export default function ExamSessionView({
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Status Nilai</p>
-                <p className="mt-1 text-sm font-semibold text-slate-700">
-                  Tersimpan di Pengajar
+                <p className="text-xs text-slate-500">
+                  {finishedReport.terminated ? 'Status Akses Ujian' : 'Status Nilai'}
+                </p>
+                <p
+                  className={`mt-1 text-sm font-semibold ${
+                    finishedReport.terminated ? 'text-red-700' : 'text-slate-700'
+                  }`}
+                >
+                  {finishedReport.terminated
+                    ? 'Dikunci · Menunggu Admin'
+                    : 'Tersimpan di Pengajar'}
                 </p>
               </div>
             </div>

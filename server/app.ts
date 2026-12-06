@@ -662,6 +662,44 @@ export async function createApiApp(): Promise<express.Express> {
       ? serverPkg.testCases
       : sanitizeTestCases(req.body?.testCases);
 
+    // Jika dihentikan karena mencapai batas pelanggaran (4x):
+    // Cukup kunci akses ujian siswa tanpa dianggap selesai atau dinilai sampai admin membuka kunci.
+    if (terminated) {
+      const status: ExamStatus = 'Dihentikan (Pelanggaran)';
+      const updatedStudent = updateStudentExamResult({
+        nis,
+        nama,
+        kelas,
+        bahasa: language,
+        nilai: null,
+        pelanggaran,
+        status,
+        paketUjian,
+        kodeTerakhir: code,
+      });
+
+      appendActivityLog({
+        nis,
+        nama,
+        kelas,
+        aktivitas: 'Akses Ujian Dikunci (Pelanggaran)',
+        tingkat: 'critical',
+        detail: `Akses ujian dikunci karena mencapai batas pelanggaran (${violationReason || 'Pelanggaran keamanan'}). Ujian belum dianggap selesai/dinilai dan menunggu admin membuka kunci.`,
+      });
+
+      res.json({
+        ok: true,
+        showResultDirectly: false,
+        score: null,
+        passedCount: null,
+        totalTests: testCases.length,
+        status,
+        aiGrade: null,
+        student: updatedStudent,
+      });
+      return;
+    }
+
     let score = 0;
     let passedCount = 0;
     const totalTests = testCases.length;
