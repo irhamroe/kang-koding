@@ -199,11 +199,9 @@ function computeExportGrades(s: StudentRecord, modules: LearningModule[]) {
       : null;
   const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
   const finalScore =
-    avgModules !== null && examScore !== null
-      ? Math.round(((avgModules + examScore) / 2) * 10) / 10
-      : avgModules !== null
-        ? avgModules
-        : examScore;
+    avgModules === null && examScore === null
+      ? null
+      : Math.round((((avgModules ?? 0) + (examScore ?? 0)) / 2) * 10) / 10;
   return { avgModules, examScore, finalScore };
 }
 

@@ -120,6 +120,108 @@ function formatExamClock(seconds?: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function TablePagination({
+  totalItems,
+  currentPage,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  totalItems: number;
+  currentPage: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}) {
+  if (totalItems === 0) return null;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIdx = (safePage - 1) * pageSize + 1;
+  const endIdx = Math.min(totalItems, safePage * pageSize);
+
+  const pageNumbers: Array<number | 'ellipsis'> = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) pageNumbers.push(i);
+  } else {
+    pageNumbers.push(1);
+    if (safePage > 3) pageNumbers.push('ellipsis');
+    const from = Math.max(2, safePage - 1);
+    const to = Math.min(totalPages - 1, safePage + 1);
+    for (let i = from; i <= to; i++) pageNumbers.push(i);
+    if (safePage < totalPages - 2) pageNumbers.push('ellipsis');
+    pageNumbers.push(totalPages);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center gap-3">
+        <span>
+          Menampilkan <strong className="text-slate-900">{startIdx}–{endIdx}</strong> dari{' '}
+          <strong className="text-slate-900">{totalItems}</strong> data
+        </span>
+        <label className="inline-flex items-center gap-1.5">
+          <span>Per halaman:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              onPageSizeChange(Number(e.target.value));
+              onPageChange(1);
+            }}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800"
+          >
+            {[10, 20, 50, 100].map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Sebelumnya
+          </button>
+          {pageNumbers.map((item, idx) =>
+            item === 'ellipsis' ? (
+              <span key={`e-${idx}`} className="px-1.5 text-slate-400">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                className={`h-7 min-w-[1.75rem] rounded-md px-2 text-xs font-semibold transition-colors ${
+                  item === safePage
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {item}
+              </button>
+            ),
+          )}
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Berikutnya
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function formatRelativeSeconds(seconds: number): string {
   if (seconds < 10) return 'Baru saja';
   if (seconds < 60) return `${seconds} dtk lalu`;
@@ -352,6 +454,18 @@ export default function AdminDashboard({
     | null
   >(null);
   const [deletingSubmission, setDeletingSubmission] = useState(false);
+
+  // Pagination states for large tables
+  const [submissionsPage, setSubmissionsPage] = useState(1);
+  const [submissionsPageSize, setSubmissionsPageSize] = useState(20);
+  const [roadmapPage, setRoadmapPage] = useState(1);
+  const [roadmapPageSize, setRoadmapPageSize] = useState(20);
+  const [gradesPage, setGradesPage] = useState(1);
+  const [gradesPageSize, setGradesPageSize] = useState(20);
+  const [studentsPage, setStudentsPage] = useState(1);
+  const [studentsPageSize, setStudentsPageSize] = useState(20);
+  const [logsPage, setLogsPage] = useState(1);
+  const [logsPageSize, setLogsPageSize] = useState(20);
 
   // Settings password change state
   const [savingSettings, setSavingSettings] = useState(false);
@@ -2019,11 +2133,9 @@ export default function AdminDashboard({
           : null;
       const examScore = typeof s.nilai === 'number' && !Number.isNaN(s.nilai) ? s.nilai : null;
       const finalScore =
-        avgModules !== null && examScore !== null
-          ? Math.round(((avgModules + examScore) / 2) * 10) / 10
-          : avgModules !== null
-            ? avgModules
-            : examScore;
+        avgModules === null && examScore === null
+          ? null
+          : Math.round((((avgModules ?? 0) + (examScore ?? 0)) / 2) * 10) / 10;
       return {
         avgModules,
         gradedModulesCount: gradedModScores.length,
@@ -3325,7 +3437,20 @@ export default function AdminDashboard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredSubmissions.map((sub) => {
+                    {filteredSubmissions
+                      .slice(
+                        (Math.min(
+                          submissionsPage,
+                          Math.max(1, Math.ceil(filteredSubmissions.length / submissionsPageSize)),
+                        ) -
+                          1) *
+                          submissionsPageSize,
+                        Math.min(
+                          submissionsPage,
+                          Math.max(1, Math.ceil(filteredSubmissions.length / submissionsPageSize)),
+                        ) * submissionsPageSize,
+                      )
+                      .map((sub) => {
                       const isChecked = selectedSubmissionIds.includes(sub.id);
                       const formattedTime = new Date(sub.submittedAt).toLocaleString('id-ID');
                       return (
@@ -3440,6 +3565,13 @@ export default function AdminDashboard({
                   Belum ada kiriman hasil pekerjaan siswa yang sesuai filter.
                 </div>
               )}
+              <TablePagination
+                totalItems={filteredSubmissions.length}
+                currentPage={submissionsPage}
+                pageSize={submissionsPageSize}
+                onPageChange={setSubmissionsPage}
+                onPageSizeChange={setSubmissionsPageSize}
+              />
             </div>
           </div>
         )}
@@ -4463,7 +4595,20 @@ export default function AdminDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {filteredRoadmap.map((p) => {
+                  {filteredRoadmap
+                    .slice(
+                      (Math.min(
+                        roadmapPage,
+                        Math.max(1, Math.ceil(filteredRoadmap.length / roadmapPageSize)),
+                      ) -
+                        1) *
+                        roadmapPageSize,
+                      Math.min(
+                        roadmapPage,
+                        Math.max(1, Math.ceil(filteredRoadmap.length / roadmapPageSize)),
+                      ) * roadmapPageSize,
+                    )
+                    .map((p) => {
                     const lastTitle = p.completedModules.length > 0 ? learningModules.find((m) => p.completedModules.includes(m.id))?.title ?? p.lastCompletedTitle : '-';
                     return (
                       <tr key={p.nis} className="hover:bg-slate-50/70">
@@ -4502,6 +4647,13 @@ export default function AdminDashboard({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredRoadmap.length}
+                currentPage={roadmapPage}
+                pageSize={roadmapPageSize}
+                onPageChange={setRoadmapPage}
+                onPageSizeChange={setRoadmapPageSize}
+              />
             </div>
           </div>
         )}
@@ -5341,8 +5493,11 @@ export default function AdminDashboard({
                   ))}
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  <strong>Nilai Akhir</strong> dihitung dari rata-rata <strong>Rata-Rata Modul</strong> dan{' '}
-                  <strong>Nilai Ujian</strong> (bila baru salah satu yang dinilai, ditampilkan nilai yang tersedia).
+                  <strong>Nilai Akhir</strong> dihitung dengan rumus{' '}
+                  <span className="font-mono font-semibold text-slate-700">
+                    (Rata-Rata Modul + Nilai Ujian) / 2
+                  </span>{' '}
+                  (komponen yang belum dinilai dihitung 0).
                 </p>
               </div>
             )}
@@ -5378,7 +5533,20 @@ export default function AdminDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {filteredGrades.map((s) => {
+                  {filteredGrades
+                    .slice(
+                      (Math.min(
+                        gradesPage,
+                        Math.max(1, Math.ceil(filteredGrades.length / gradesPageSize)),
+                      ) -
+                        1) *
+                        gradesPageSize,
+                      Math.min(
+                        gradesPage,
+                        Math.max(1, Math.ceil(filteredGrades.length / gradesPageSize)),
+                      ) * gradesPageSize,
+                    )
+                    .map((s) => {
                     const { avgModules, gradedModulesCount, examScore, finalScore } =
                       computeGradeSummary(s);
                     const kkmStatus =
@@ -5469,11 +5637,7 @@ export default function AdminDashboard({
                         <td className="px-3 py-3 text-right font-mono text-sm font-extrabold tabular-nums whitespace-nowrap">
                           {finalScore !== null ? (
                             <span
-                              title={
-                                avgModules !== null && examScore !== null
-                                  ? `(${avgModules} + ${examScore}) / 2 = ${finalScore}`
-                                  : 'Nilai sementara berdasarkan komponen yang sudah dinilai'
-                              }
+                              title={`(${avgModules ?? 0} + ${examScore ?? 0}) / 2 = ${finalScore}`}
                               className={`inline-flex rounded-lg px-2.5 py-0.5 ${
                                 finalScore >= settings.kkm
                                   ? 'bg-emerald-100 text-emerald-800'
@@ -5556,6 +5720,13 @@ export default function AdminDashboard({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredGrades.length}
+                currentPage={gradesPage}
+                pageSize={gradesPageSize}
+                onPageChange={setGradesPage}
+                onPageSizeChange={setGradesPageSize}
+              />
             </div>
 
             {/* Code Inspection & AI Grading Modal */}
@@ -5806,7 +5977,20 @@ export default function AdminDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {filteredStudents.map((s) => (
+                  {filteredStudents
+                    .slice(
+                      (Math.min(
+                        studentsPage,
+                        Math.max(1, Math.ceil(filteredStudents.length / studentsPageSize)),
+                      ) -
+                        1) *
+                        studentsPageSize,
+                      Math.min(
+                        studentsPage,
+                        Math.max(1, Math.ceil(filteredStudents.length / studentsPageSize)),
+                      ) * studentsPageSize,
+                    )
+                    .map((s) => (
                     <tr key={s.nis} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 font-mono text-xs font-medium tabular-nums text-slate-700">
                         {s.nis}
@@ -5939,6 +6123,13 @@ export default function AdminDashboard({
                   ))}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredStudents.length}
+                currentPage={studentsPage}
+                pageSize={studentsPageSize}
+                onPageChange={setStudentsPage}
+                onPageSizeChange={setStudentsPageSize}
+              />
             </div>
           </div>
         )}
@@ -6100,7 +6291,20 @@ export default function AdminDashboard({
                       </td>
                     </tr>
                   ) : (
-                    filteredLogs.map((log) => (
+                    filteredLogs
+                      .slice(
+                        (Math.min(
+                          logsPage,
+                          Math.max(1, Math.ceil(filteredLogs.length / logsPageSize)),
+                        ) -
+                          1) *
+                          logsPageSize,
+                        Math.min(
+                          logsPage,
+                          Math.max(1, Math.ceil(filteredLogs.length / logsPageSize)),
+                        ) * logsPageSize,
+                      )
+                      .map((log) => (
                       <tr
                         key={log.id}
                         className={log.tingkat === 'critical' ? 'bg-red-50/40' : 'hover:bg-slate-50'}
@@ -6143,6 +6347,13 @@ export default function AdminDashboard({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                totalItems={filteredLogs.length}
+                currentPage={logsPage}
+                pageSize={logsPageSize}
+                onPageChange={setLogsPage}
+                onPageSizeChange={setLogsPageSize}
+              />
             </div>
           </div>
         )}
