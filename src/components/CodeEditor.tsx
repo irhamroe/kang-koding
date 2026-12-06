@@ -288,7 +288,7 @@ export default function CodeEditor({
       {/* Line Number & Breakpoint Gutter */}
       <div
         ref={gutterRef}
-        className={`w-12 shrink-0 select-none overflow-hidden py-3 text-right font-mono text-[12.5px] leading-6 ${
+        className={`w-12 shrink-0 select-none overflow-hidden pt-3 pb-40 lg:pb-3 text-right font-mono text-[12.5px] leading-6 ${
           isDark
             ? 'bg-[#070B15] text-slate-600'
             : 'border-r border-slate-200 bg-slate-50/90 text-slate-400'
@@ -344,7 +344,7 @@ export default function CodeEditor({
         <div
           ref={overlayRef}
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 overflow-hidden py-3 font-mono ${fontClass} leading-6 whitespace-pre`}
+          className={`pointer-events-none absolute inset-0 overflow-hidden pt-3 pb-40 lg:pb-3 font-mono ${fontClass} leading-6 whitespace-pre`}
         >
           {lines.map((line, idx) => {
             const lineNum = idx + 1;
@@ -409,8 +409,8 @@ export default function CodeEditor({
               onClipboardViolation?.('Percobaan membuka klik kanan saat ujian');
             }
           }}
-          style={{ WebkitOverflowScrolling: 'touch' }}
-          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto overscroll-contain touch-pan-y touch-pan-x bg-transparent px-4 py-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
+          style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
+          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto overscroll-contain bg-transparent px-4 pt-3 pb-40 lg:pb-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
             isDark ? 'caret-sky-300' : 'caret-blue-700'
           }`}
         />

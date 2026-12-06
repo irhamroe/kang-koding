@@ -163,6 +163,11 @@ export default function PythonCompilerView({
     const syncViewport = () => {
       if (window.innerWidth < 1024) {
         setViewportHeight(Math.round(vv.height));
+        if (document.activeElement === promptInputRef.current) {
+          requestAnimationFrame(() => {
+            promptInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+        }
       } else {
         setViewportHeight(null);
       }
@@ -1032,14 +1037,14 @@ export default function PythonCompilerView({
       <div
         style={
           viewportHeight !== null
-            ? { height: `${Math.max(240, viewportHeight - 64)}px` }
+            ? { height: `${Math.max(260, viewportHeight - 24)}px` }
             : undefined
         }
         className={`flex w-full flex-col gap-3 bg-[#0B1120] p-2.5 text-slate-100 lg:flex-row lg:gap-4 lg:p-4 ${
           examMode
-            ? 'h-[calc(100dvh-250px)] min-h-[540px] rounded-2xl border border-slate-800 shadow-xl'
+            ? 'h-[72dvh] lg:h-[calc(100dvh-250px)] lg:min-h-[540px] rounded-2xl border border-slate-800 shadow-xl'
             : showStandaloneStudentBanners
-              ? 'h-[calc(100dvh-110px)] min-h-[500px] rounded-2xl border border-slate-800 shadow-xl'
+              ? 'h-[78dvh] lg:h-[calc(100dvh-110px)] lg:min-h-[500px] rounded-2xl border border-slate-800 shadow-xl'
               : 'h-[calc(100dvh-64px)]'
         }`}
       >
@@ -1357,7 +1362,10 @@ export default function PythonCompilerView({
 
         {/* Main Body: Interactive Terminal Output OR Visualize */}
         {!showVisualize ? (
-          <div className="ide-scroll flex-1 overflow-auto p-4 font-mono text-[13.5px] leading-relaxed select-text">
+          <div
+            style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+            className="ide-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4 pb-44 lg:pb-6 font-mono text-[13.5px] leading-relaxed select-text"
+          >
             {status === 'running' && outputSegments.length === 0 && !uiPreview && (
               <div className="flex items-center gap-2 text-xs text-sky-300/90">
                 <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />

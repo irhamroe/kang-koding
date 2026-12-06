@@ -855,7 +855,7 @@ export default function ExamSessionView({
           </div>
         )}
 
-        <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-4 px-4 py-4 pb-40 sm:px-6 lg:pb-4">
           {/* Exam Header & Timer Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
             <div>

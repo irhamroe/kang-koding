@@ -495,6 +495,9 @@ export default function StudentRoadmapView({
   );
 
   const handleRunInteractive = async () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setMobileCompilerTab('output');
     await closeStream(true);
     setOutputSegments([]);
@@ -1291,7 +1294,10 @@ export default function StudentRoadmapView({
                 )}
               </div>
 
-              <div className="min-h-[160px] max-h-[360px] overflow-y-auto p-4 font-mono text-xs leading-relaxed">
+              <div
+                style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+                className="min-h-[240px] max-h-[60dvh] lg:max-h-[380px] overflow-y-auto overscroll-y-contain p-4 pb-36 lg:pb-4 font-mono text-xs leading-relaxed"
+              >
                 {testRunResult && (
                   <div className="mb-4 space-y-2.5">
                     {testRunResult.compileError && (
