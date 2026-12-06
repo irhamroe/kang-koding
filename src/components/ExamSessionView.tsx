@@ -171,10 +171,12 @@ export default function ExamSessionView({
   const [violations, setViolations] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
-  const [fullscreenExitCount, setFullscreenExitCount] = useState<number>(0);
-  const [fullscreenWarningModal, setFullscreenWarningModal] = useState<
-    'warning' | 'must_finish' | null
-  >(null);
+  const [violationAlert, setViolationAlert] = useState<{
+    count: number;
+    label: string;
+    detail: string;
+    needsFullscreen: boolean;
+  } | null>(null);
   const [finishedReport, setFinishedReport] = useState<FinishedExamReport | null>(null);
 
   // Refs for anti-cheat event listeners so they always see latest state without rebinding flicker
@@ -188,7 +190,7 @@ export default function ExamSessionView({
   const armedRef = useRef<boolean>(false);
   const participantRef = useRef<ActiveExamParticipant | null>(null);
   const violationsRef = useRef<number>(0);
-  const fullscreenExitCountRef = useRef<number>(0);
+  const lastViolationAtRef = useRef<number>(0);
 
   useEffect(() => {
     violationsRef.current = violations;
@@ -269,7 +271,7 @@ export default function ExamSessionView({
       terminatingRef.current = true;
       armedRef.current = false;
       setShowSubmitConfirm(false);
-      setFullscreenWarningModal(null);
+      setViolationAlert(null);
       setIsSubmitting(true);
 
       try {
@@ -343,7 +345,52 @@ export default function ExamSessionView({
     [examSettings?.showExamResultDirectly],
   );
 
-  // Strict Anti-Cheat Listeners (Tab Switch, Window Blur, Fullscreen Exit, DevTools Shortcuts)
+  const recordViolation = useCallback(
+    (eventLabel: string, detail: string, needsFullscreen = false) => {
+      if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
+      const now = Date.now();
+      // Cegah 1 aksi (misal Alt+Tab / Esc) terhitung ganda dari 2 event browser sekaligus
+      if (now - lastViolationAtRef.current < 700) return;
+      lastViolationAtRef.current = now;
+
+      const part = participantRef.current;
+      const nextCount = violationsRef.current + 1;
+      violationsRef.current = nextCount;
+      setViolations(nextCount);
+
+      if (nextCount >= 4) {
+        logExamEvent(
+          part,
+          `${eventLabel} (Pelanggaran ke-${nextCount} · Dikunci)`,
+          'critical',
+          `${detail} Batas 4 kali pelanggaran tercapai sehingga sesi ujian dikunci otomatis.`,
+        );
+        setViolationAlert(null);
+        void finalizeExam({
+          terminated: true,
+          reason: `Mencapai ${nextCount} kali pelanggaran (${eventLabel}: ${detail}). Sesi ujian dikunci otomatis.`,
+          code: latestCodeRef.current,
+          violationCount: nextCount,
+        });
+      } else {
+        logExamEvent(
+          part,
+          `${eventLabel} (Peringatan ${nextCount}/3)`,
+          'warning',
+          `${detail} (Peringatan ke-${nextCount} dari 3 sebelum ujian dikunci).`,
+        );
+        setViolationAlert({
+          count: nextCount,
+          label: eventLabel,
+          detail,
+          needsFullscreen,
+        });
+      }
+    },
+    [finalizeExam, logExamEvent],
+  );
+
+  // Anti-Cheat Listeners (Tab Switch, Window Blur, Fullscreen Exit, DevTools Shortcuts)
   useEffect(() => {
     if (!participant || finishedReport) return;
 
@@ -352,24 +399,9 @@ export default function ExamSessionView({
       armedRef.current = true;
     }, 900);
 
-    const triggerViolationTermination = (eventLabel: string, detail: string) => {
-      if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
-      const part = participantRef.current;
-      setViolations((v) => v + 1);
-      logExamEvent(part, eventLabel, 'critical', detail);
-      if (strictTabSwitch) {
-        finalizeExam({
-          terminated: true,
-          reason: `${eventLabel}: ${detail}`,
-          code: latestCodeRef.current,
-          violationCount: 1,
-        });
-      }
-    };
-
     const handleVisibilityChange = () => {
-      if (document.hidden) {
-        triggerViolationTermination(
+      if (document.hidden && strictTabSwitch) {
+        recordViolation(
           'Pindah Tab Browser',
           'Siswa berpindah tab atau meminimalkan jendela peramban selama ujian berlangsung.',
         );
@@ -377,40 +409,22 @@ export default function ExamSessionView({
     };
 
     const handleWindowBlur = () => {
-      triggerViolationTermination(
-        'Kehilangan Fokus Jendela',
-        'Fokus berpindah ke aplikasi atau jendela lain di luar layar ujian.',
-      );
+      if (strictTabSwitch) {
+        recordViolation(
+          'Kehilangan Fokus Jendela',
+          'Fokus berpindah ke aplikasi atau jendela lain di luar layar ujian.',
+        );
+      }
     };
 
     const handleFullscreenChange = () => {
       if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
       if (autoFullscreen && !document.fullscreenElement) {
-        const part = participantRef.current;
-        const nextExitCount = fullscreenExitCountRef.current + 1;
-        fullscreenExitCountRef.current = nextExitCount;
-        setFullscreenExitCount(nextExitCount);
-        setViolations((v) => v + 1);
-
-        if (nextExitCount >= 4) {
-          logExamEvent(
-            part,
-            'Keluar Layar Penuh (4x)',
-            'critical',
-            `Siswa keluar dari mode layar penuh sebanyak ${nextExitCount} kali. Alert penyelesaian ujian ditampilkan.`,
-          );
-          setFullscreenWarningModal('must_finish');
-        } else {
-          logExamEvent(
-            part,
-            `Peringatan Layar Penuh (${nextExitCount}/3)`,
-            'warning',
-            `Siswa keluar dari mode layar penuh saat ujian aktif (peringatan ke-${nextExitCount} dari 3).`,
-          );
-          setFullscreenWarningModal('warning');
-        }
-      } else if (document.fullscreenElement) {
-        setFullscreenWarningModal((prev) => (prev === 'warning' ? null : prev));
+        recordViolation(
+          'Keluar Layar Penuh',
+          'Siswa keluar dari mode layar penuh wajib saat sesi ujian masih aktif.',
+          true,
+        );
       }
     };
 
@@ -423,11 +437,8 @@ export default function ExamSessionView({
 
       if (isDevTools) {
         e.preventDefault();
-        setViolations((v) => v + 1);
-        logExamEvent(
-          participantRef.current,
+        recordViolation(
           'Percobaan DevTools / Inspect',
-          'warning',
           `Tombol terlarang (${e.key}) ditekan saat ujian berlangsung.`,
         );
       }
@@ -446,7 +457,7 @@ export default function ExamSessionView({
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [participant, finishedReport, logExamEvent, finalizeExam]);
+  }, [participant, finishedReport, autoFullscreen, strictTabSwitch, recordViolation]);
 
   // Wall-clock countdown timer during active exam (auto-submits immediately when time expires)
   useEffect(() => {
@@ -569,9 +580,9 @@ export default function ExamSessionView({
 
     latestCodeRef.current = selectedPaket.starterCode[selectedLanguage];
     terminatingRef.current = false;
-    fullscreenExitCountRef.current = 0;
-    setFullscreenExitCount(0);
-    setFullscreenWarningModal(null);
+    violationsRef.current = 0;
+    lastViolationAtRef.current = 0;
+    setViolationAlert(null);
     setViolations(0);
     setFinishedReport(null);
     setSecondsLeft(active.durationSeconds);
@@ -814,7 +825,7 @@ export default function ExamSessionView({
           <div className="flex flex-wrap items-center justify-center gap-3 bg-amber-600 px-6 py-2.5 text-center text-xs font-semibold text-white">
             <span>
               Peringatan: Layar penuh wajib aktif selama ujian
-              {fullscreenExitCount > 0 ? ` (${fullscreenExitCount}/4 keluar layar penuh)` : ''}.
+              {violations > 0 ? ` (${violations}/3 peringatan pelanggaran)` : ''}.
             </span>
             <button
               type="button"
@@ -925,82 +936,64 @@ export default function ExamSessionView({
               latestCodeRef.current = c;
             }}
             onClipboardViolation={(action) => {
-              setViolations((v) => v + 1);
-              logExamEvent(participant, 'Pelanggaran Clipboard', 'warning', action);
+              recordViolation('Pelanggaran Clipboard', action);
             }}
           />
         </div>
 
-        {/* Alert Peringatan / Wajib Selesai Keluar Layar Penuh */}
-        {fullscreenWarningModal && (
+        {/* Alert Peringatan Pelanggaran (Pelanggaran ke-1 s/d ke-3) */}
+        {violationAlert && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs"
             role="alertdialog"
             aria-modal="true"
-            aria-labelledby="exam-fullscreen-alert-title"
+            aria-labelledby="exam-violation-alert-title"
           >
-            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 shadow-2xl">
               <div className="flex items-start gap-3.5">
-                <div
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                    fullscreenWarningModal === 'must_finish'
-                      ? 'bg-red-100 text-red-700'
-                      : 'bg-amber-100 text-amber-700'
-                  }`}
-                >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <h2
-                    id="exam-fullscreen-alert-title"
+                    id="exam-violation-alert-title"
                     className="text-base font-bold text-slate-900"
                   >
-                    {fullscreenWarningModal === 'must_finish'
-                      ? `Batas Keluar Layar Penuh Tercapai (${fullscreenExitCount}x)`
-                      : `Peringatan Keluar Layar Penuh (${fullscreenExitCount}/3)`}
+                    Peringatan Pelanggaran ({violationAlert.count}/3)
                   </h2>
+                  <p className="mt-1 text-xs font-semibold text-amber-800">
+                    {violationAlert.label}
+                  </p>
                   <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                    {fullscreenWarningModal === 'must_finish'
-                      ? 'Anda telah keluar dari mode layar penuh sebanyak 4 kali selama sesi ujian. Silakan selesaikan dan kumpulkan jawaban ujian Anda sekarang.'
-                      : `Anda terdeteksi keluar dari mode layar penuh saat ujian berlangsung (peringatan ke-${fullscreenExitCount} dari 3). Jika keluar layar penuh untuk ke-4 kalinya, Anda akan diminta menyelesaikan ujian.`}
+                    {violationAlert.detail}
+                  </p>
+                  <p className="mt-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+                    Perhatian: Apabila Anda melakukan pelanggaran ke-4, sesi ujian akan langsung{' '}
+                    <strong>dikunci otomatis</strong> dan hanya dapat dibuka oleh pengawas/admin.
                   </p>
                 </div>
               </div>
 
               <div className="mt-6 flex items-center justify-end gap-2.5">
-                {fullscreenWarningModal === 'warning' ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (autoFullscreen && (!isFullscreen || violationAlert.needsFullscreen)) {
                       await onRequestFullscreen();
-                      setFullscreenWarningModal(null);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Kembali ke Layar Penuh &amp; Lanjut</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      setFullscreenWarningModal(null);
-                      void finalizeExam({
-                        terminated: false,
-                        reason: `Ujian diselesaikan setelah ${fullscreenExitCountRef.current} kali keluar dari mode layar penuh.`,
-                        code: latestCodeRef.current,
-                        violationCount: violationsRef.current,
-                      });
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-800 disabled:bg-slate-300"
-                  >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {isSubmitting ? 'Menilai & Mengumpulkan...' : 'Selesaikan & Kumpulkan Ujian'}
-                    </span>
-                  </button>
-                )}
+                    }
+                    setViolationAlert(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+                >
+                  {autoFullscreen && (!isFullscreen || violationAlert.needsFullscreen) ? (
+                    <>
+                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Kembali ke Layar Penuh &amp; Lanjut</span>
+                    </>
+                  ) : (
+                    <span>Mengerti &amp; Lanjut Ujian</span>
+                  )}
+                </button>
               </div>
             </div>
           </div>
