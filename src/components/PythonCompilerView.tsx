@@ -1061,7 +1061,7 @@ export default function PythonCompilerView({
           }`}
         >
           <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Kode (main.py)</span>
+          <span>Coding</span>
         </button>
         <button
           type="button"

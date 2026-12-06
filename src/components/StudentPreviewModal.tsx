@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -34,13 +34,24 @@ interface StudentPreviewModalProps {
 
 export default function StudentPreviewModal({ target, onClose }: StudentPreviewModalProps) {
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [mobileTab, setMobileTab] = useState<'coding' | 'output'>('coding');
   const [lang, setLang] = useState<Language>('python');
   const [showHints, setShowHints] = useState(true);
   const [codeOverride, setCodeOverride] = useState<string | null>(null);
   const [runningPreview, setRunningPreview] = useState(false);
   const [previewOutput, setPreviewOutput] = useState<string>('');
   const [previewError, setPreviewError] = useState<string>('');
+  const [previewPendingPrompt, setPreviewPendingPrompt] = useState<string | null>(null);
+  const [previewInputValue, setPreviewInputValue] = useState<string>('');
   const [previewTestResults, setPreviewTestResults] = useState<RunResult['testResults']>(undefined);
+  const previewBrowserCtrlRef = useRef<ReturnType<typeof startBrowserPythonInteractive> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      previewBrowserCtrlRef.current?.stop();
+      previewBrowserCtrlRef.current = null;
+    };
+  }, []);
 
   if (!target) return null;
 
@@ -76,46 +87,137 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
     new Promise((resolve) => {
       let stdout = '';
       let stderr = '';
-      const lines = stdinText.replace(/\r\n/g, '\n').split('\n');
+      let settled = false;
+      let ctrl: ReturnType<typeof startBrowserPythonInteractive> | null = null;
+      const lines = stdinText ? stdinText.replace(/\r\n/g, '\n').split('\n') : [];
       let lineIdx = 0;
-      const ctrl = startBrowserPythonInteractive(source, {
-        onStatus: () => {},
-        onStdout: (t) => {
-          stdout += t;
-        },
-        onStderr: (t) => {
-          stderr += t;
-        },
-        onInputRequest: () => {
-          const val = lineIdx < lines.length ? lines[lineIdx++] : '';
-          ctrl.submitInput(val);
-        },
-        onDone: () => resolve({ stdout, stderr }),
-      });
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve({ stdout, stderr });
+      };
+
+      const timer = window.setTimeout(() => {
+        stderr += '\nEksekusi melebihi batas waktu (4 detik).\n';
+        try {
+          ctrl?.stop();
+        } catch {
+          // Ignore stop error
+        }
+        finish();
+      }, 4000);
+
+      try {
+        ctrl = startBrowserPythonInteractive(source, {
+          onStatus: () => {},
+          onStdout: (t) => {
+            stdout += t;
+          },
+          onStderr: (t) => {
+            stderr += t;
+          },
+          onInputRequest: () => {
+            if (lineIdx < lines.length) {
+              const val = lines[lineIdx++];
+              queueMicrotask(() => {
+                if (!settled) ctrl?.submitInput(val);
+              });
+            } else {
+              stderr += '\nEOFError: Program meminta input() melebihi contoh input.\n';
+              try {
+                ctrl?.stop();
+              } catch {
+                // Ignore stop error
+              }
+              finish();
+            }
+          },
+          onDone: () => finish(),
+        });
+      } catch (err) {
+        stderr += `\n${err instanceof Error ? err.message : String(err)}\n`;
+        finish();
+      }
     });
+
+  const handleSubmitPreviewInput = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (previewPendingPrompt === null || !previewBrowserCtrlRef.current) return;
+    const val = previewInputValue;
+    setPreviewOutput((prev) => `${prev}${previewPendingPrompt}${val}\n`);
+    setPreviewPendingPrompt(null);
+    setPreviewInputValue('');
+    previewBrowserCtrlRef.current.submitInput(val);
+  };
+
+  const handleStopPreviewRun = () => {
+    previewBrowserCtrlRef.current?.stop();
+    previewBrowserCtrlRef.current = null;
+    setPreviewPendingPrompt(null);
+    setPreviewInputValue('');
+    setRunningPreview(false);
+  };
 
   const handleRunPreviewCode = async (withTests: boolean) => {
     if (runningPreview) return;
+    if (viewport === 'mobile') {
+      setMobileTab('output');
+    }
+    previewBrowserCtrlRef.current?.stop();
+    previewBrowserCtrlRef.current = null;
     setRunningPreview(true);
     setPreviewOutput('');
     setPreviewError('');
+    setPreviewPendingPrompt(null);
+    setPreviewInputValue('');
     setPreviewTestResults(undefined);
+
+    if (!displayedCode.trim()) {
+      setPreviewError('Kode masih kosong. Tulis kode terlebih dahulu.');
+      setRunningPreview(false);
+      return;
+    }
+
+    // Mode Jalankan interaktif untuk Python (mendukung input() secara langsung)
+    if (!withTests && lang === 'python') {
+      previewBrowserCtrlRef.current = startBrowserPythonInteractive(displayedCode, {
+        onStatus: () => {},
+        onStdout: (t) => setPreviewOutput((prev) => prev + t),
+        onStderr: (t) => setPreviewError((prev) => prev + t),
+        onInputRequest: (prompt) => {
+          setPreviewPendingPrompt(prompt ?? '');
+          setPreviewInputValue('');
+        },
+        onDone: () => {
+          previewBrowserCtrlRef.current = null;
+          setPreviewPendingPrompt(null);
+          setRunningPreview(false);
+        },
+      });
+      return;
+    }
+
     try {
+      const controller = new AbortController();
+      const fetchTimer = window.setTimeout(() => controller.abort(), 8000);
       const resp = await fetch('/api/compile/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           language: lang,
           code: displayedCode,
           stdin: activeSampleInput,
           testCases: withTests ? activeTestCases : undefined,
         }),
-      });
+      }).finally(() => window.clearTimeout(fetchTimer));
       const data = (await resp.json().catch(() => ({}))) as RunResult & {
         fallbackBrowserPython?: boolean;
       };
 
-      if (data.fallbackBrowserPython && lang === 'python') {
+      if ((data.fallbackBrowserPython || !resp.ok) && lang === 'python') {
         if (withTests && activeTestCases.length > 0) {
           const results = [];
           for (const tc of activeTestCases) {
@@ -149,9 +251,28 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
       }
     } catch {
       if (lang === 'python') {
-        const single = await runInBrowserFallback(displayedCode, activeSampleInput);
-        setPreviewOutput(single.stdout);
-        setPreviewError(single.stderr);
+        if (withTests && activeTestCases.length > 0) {
+          const results = [];
+          for (const tc of activeTestCases) {
+            const single = await runInBrowserFallback(displayedCode, tc.input);
+            const actual = single.stdout.trim();
+            const expected = tc.expectedOutput.trim();
+            results.push({
+              id: tc.id,
+              label: tc.label,
+              passed: !single.stderr && actual === expected,
+              input: tc.input,
+              expectedOutput: tc.expectedOutput,
+              actualOutput: actual || single.stderr || '(tidak ada output)',
+              error: single.stderr || undefined,
+            });
+          }
+          setPreviewTestResults(results);
+        } else {
+          const single = await runInBrowserFallback(displayedCode, activeSampleInput);
+          setPreviewOutput(single.stdout);
+          setPreviewError(single.stderr);
+        }
       } else {
         setPreviewError('Gagal menghubungi server untuk menjalankan kode.');
       }
@@ -379,11 +500,47 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
 
                 {/* Right: Simulated Student Code Editor */}
                 <div
-                  className={`space-y-4 ${
+                  className={`space-y-3 ${
                     viewport === 'mobile' ? '' : 'lg:col-span-7'
                   }`}
                 >
-                  <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg">
+                  {viewport === 'mobile' && (
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-[#0F172A] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab('coding')}
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileTab === 'coding'
+                            ? 'bg-[#0EA5E9] text-white shadow-xs'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Coding</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab('output')}
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileTab === 'output'
+                            ? 'bg-[#0EA5E9] text-white shadow-xs'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Output</span>
+                        {previewPendingPrompt !== null && (
+                          <span className="h-2 w-2 animate-ping rounded-full bg-amber-300" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  <div
+                    className={`flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg ${
+                      viewport === 'mobile' && mobileTab !== 'coding' ? 'hidden' : ''
+                    }`}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
                       <div className="flex items-center gap-2">
                         <Code2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
@@ -454,14 +611,29 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                     />
                   </div>
 
-                  <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg">
-                    <div className="flex items-center gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
-                      <Terminal className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                      <span className="text-xs font-semibold text-slate-200">
-                        Terminal Output &amp; Hasil Kasus Uji
-                      </span>
+                  <div
+                    className={`overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg ${
+                      viewport === 'mobile' && mobileTab !== 'output' ? 'hidden' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <Terminal className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                        <span className="text-xs font-semibold text-slate-200">
+                          Terminal Output &amp; Hasil Kasus Uji
+                        </span>
+                      </div>
+                      {runningPreview && (
+                        <button
+                          type="button"
+                          onClick={handleStopPreviewRun}
+                          className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-700"
+                        >
+                          Hentikan
+                        </button>
+                      )}
                     </div>
-                    <div className="p-4 font-mono text-xs space-y-2">
+                    <div className="min-h-[160px] p-4 font-mono text-xs space-y-2">
                       {previewError && (
                         <pre className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
                           {previewError}
@@ -471,6 +643,27 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                         <pre className="rounded-lg border border-slate-700 bg-slate-900/80 p-3 text-emerald-200 whitespace-pre-wrap">
                           {previewOutput}
                         </pre>
+                      )}
+                      {previewPendingPrompt !== null && (
+                        <form onSubmit={handleSubmitPreviewInput} className="flex flex-wrap items-center gap-2">
+                          {previewPendingPrompt && (
+                            <span className="text-amber-300 whitespace-pre-wrap">{previewPendingPrompt}</span>
+                          )}
+                          <input
+                            type="text"
+                            autoFocus
+                            value={previewInputValue}
+                            onChange={(e) => setPreviewInputValue(e.target.value)}
+                            placeholder="Ketik input lalu Enter..."
+                            className="min-w-[150px] flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded bg-sky-600 px-2.5 py-1 font-sans text-[11px] font-semibold text-white hover:bg-sky-700"
+                          >
+                            Kirim
+                          </button>
+                        </form>
                       )}
                       {previewTestResults && previewTestResults.length > 0 && (
                         <div className="space-y-1.5">
@@ -627,7 +820,39 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                 </div>
 
                 {/* Right: Simulated Exam Code Editor */}
-                <div className={viewport === 'mobile' ? '' : 'lg:col-span-7'}>
+                <div className={`space-y-3 ${viewport === 'mobile' ? '' : 'lg:col-span-7'}`}>
+                  {viewport === 'mobile' && (
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-[#0F172A] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab('coding')}
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileTab === 'coding'
+                            ? 'bg-[#0EA5E9] text-white shadow-xs'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Coding</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileTab('output')}
+                        className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileTab === 'output'
+                            ? 'bg-[#0EA5E9] text-white shadow-xs'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Output</span>
+                        {previewPendingPrompt !== null && (
+                          <span className="h-2 w-2 animate-ping rounded-full bg-amber-300" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#070B15] text-slate-100 shadow-lg">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0F172A] px-4 py-2.5">
                       <div className="flex items-center gap-2">
@@ -677,15 +902,36 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                         </button>
                       </div>
                     </div>
-                    <textarea
-                      rows={14}
-                      value={displayedCode}
-                      onChange={(e) => setCodeOverride(e.target.value)}
-                      spellCheck={false}
-                      className="w-full resize-y bg-[#070B15] p-4 font-mono text-xs leading-relaxed text-sky-100 focus:outline-none"
-                    />
-                    {(previewError || previewOutput || (previewTestResults && previewTestResults.length > 0)) && (
-                      <div className="border-t border-slate-800 bg-[#0B1120] p-4 font-mono text-xs space-y-2">
+                    {!(viewport === 'mobile' && mobileTab === 'output') && (
+                      <textarea
+                        rows={14}
+                        value={displayedCode}
+                        onChange={(e) => setCodeOverride(e.target.value)}
+                        spellCheck={false}
+                        className="w-full resize-y bg-[#070B15] p-4 font-mono text-xs leading-relaxed text-sky-100 focus:outline-none"
+                      />
+                    )}
+                    {(viewport === 'mobile'
+                      ? mobileTab === 'output'
+                      : Boolean(
+                          previewError ||
+                            previewOutput ||
+                            previewPendingPrompt !== null ||
+                            (previewTestResults && previewTestResults.length > 0),
+                        )) && (
+                      <div className="min-h-[220px] border-t border-slate-800 bg-[#0B1120] p-4 font-mono text-xs space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span>Terminal Output</span>
+                          {runningPreview && (
+                            <button
+                              type="button"
+                              onClick={handleStopPreviewRun}
+                              className="rounded bg-rose-600 px-2 py-0.5 font-sans text-[11px] font-semibold text-white hover:bg-rose-700"
+                            >
+                              Hentikan
+                            </button>
+                          )}
+                        </div>
                         {previewError && (
                           <pre className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-rose-300 whitespace-pre-wrap">
                             {previewError}
@@ -696,6 +942,37 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                             {previewOutput}
                           </pre>
                         )}
+                        {previewPendingPrompt !== null && (
+                          <form onSubmit={handleSubmitPreviewInput} className="flex flex-wrap items-center gap-2">
+                            {previewPendingPrompt && (
+                              <span className="text-amber-300 whitespace-pre-wrap">{previewPendingPrompt}</span>
+                            )}
+                            <input
+                              type="text"
+                              autoFocus
+                              value={previewInputValue}
+                              onChange={(e) => setPreviewInputValue(e.target.value)}
+                              placeholder="Ketik input lalu Enter..."
+                              className="min-w-[150px] flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="rounded bg-sky-600 px-2.5 py-1 font-sans text-[11px] font-semibold text-white hover:bg-sky-700"
+                            >
+                              Kirim
+                            </button>
+                          </form>
+                        )}
+                        {!previewError &&
+                          !previewOutput &&
+                          previewPendingPrompt === null &&
+                          (!previewTestResults || previewTestResults.length === 0) && (
+                            <p className="text-slate-500">
+                              {runningPreview
+                                ? 'Menjalankan kode Python...'
+                                : 'Klik "Jalankan" untuk menjalankan kode atau "Uji Kasus" untuk menguji kasus uji.'}
+                            </p>
+                          )}
                         {previewTestResults && previewTestResults.length > 0 && (
                           <div className="space-y-1.5">
                             {previewTestResults.map((tr) => (
