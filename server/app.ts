@@ -966,7 +966,13 @@ export async function createApiApp(): Promise<express.Express> {
         ? `Admin menghapus nilai modul "${moduleTitle}" untuk siswa ${result.student.nama}.`
         : `Admin memberi nilai ${grade} pada modul "${moduleTitle}" untuk siswa ${result.student.nama}.`,
     });
-    res.json({ ok: true, grade: result.grade, moduleId, student: result.student });
+    res.json({
+      ok: true,
+      grade: result.grade,
+      moduleId,
+      completedModules: result.student.completedModules ?? [],
+      student: result.student,
+    });
   });
 
   // --- Student Code Submissions (Kirim Jawaban & Periksa Guru) ---

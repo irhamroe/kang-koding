@@ -803,9 +803,17 @@ export function setStudentModuleGrade(
   } else {
     nextGrades[cleanMod] = Math.max(0, Math.min(100, Math.round(grade)));
   }
+  const existingCompleted = Array.isArray(existing.completedModules)
+    ? existing.completedModules
+    : [];
+  const nextCompleted =
+    grade !== null && !existingCompleted.includes(cleanMod)
+      ? [...existingCompleted, cleanMod]
+      : existingCompleted;
   const updated: StudentRecord = {
     ...existing,
     moduleGrades: nextGrades,
+    completedModules: nextCompleted,
   };
   store.students[idx] = updated;
   persistStore(store);

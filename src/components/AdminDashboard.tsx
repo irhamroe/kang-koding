@@ -1701,7 +1701,39 @@ export default function AdminDashboard({
           ...prev,
           [key]: grade === null ? '' : String(grade),
         }));
-        setBanner({ type: 'success', text: `Nilai modul "${moduleTitle}" untuk NIS ${nis} berhasil disimpan.` });
+        if (grade !== null) {
+          const updatedCompleted: string[] = Array.isArray(data.completedModules)
+            ? data.completedModules
+            : [];
+          setInspectingRoadmapStudent((prev) => {
+            if (!prev || prev.nis !== nis) return prev;
+            const nextCompleted =
+              updatedCompleted.length > 0
+                ? updatedCompleted
+                : prev.completedModules.includes(moduleId)
+                  ? prev.completedModules
+                  : [...prev.completedModules, moduleId];
+            const completedCount = nextCompleted.length;
+            const totalModules = prev.totalModules || learningModules.length;
+            const progressPercent =
+              totalModules > 0 ? Math.round((completedCount / totalModules) * 100) : 0;
+            return {
+              ...prev,
+              completedModules: nextCompleted,
+              completedCount,
+              progressPercent,
+            };
+          });
+          triggerCrossTabSyncNotice();
+          void loadRoadmapProgress(true);
+        }
+        setBanner({
+          type: 'success',
+          text:
+            grade !== null
+              ? `Nilai modul "${moduleTitle}" (${grade}) untuk NIS ${nis} berhasil disimpan dan otomatis ditandai selesai.`
+              : `Nilai modul "${moduleTitle}" untuk NIS ${nis} berhasil dihapus.`,
+        });
       } else {
         setBanner({ type: 'error', text: data.error || 'Gagal menyimpan nilai modul.' });
       }
