@@ -2187,8 +2187,8 @@ export default function AdminDashboard({
         <div>
           {/* Brand Header */}
           <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50">
-              <svg viewBox="0 0 64 64" className="h-7 w-7" fill="none" aria-hidden="true">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center">
+              <svg viewBox="0 0 64 64" className="h-11 w-11" fill="none" aria-hidden="true">
                 <defs>
                   <linearGradient id="kk-admin-logo" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
                     <stop offset="0%" stopColor="#4CA6FF" />

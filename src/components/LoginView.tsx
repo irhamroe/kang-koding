@@ -173,17 +173,17 @@ export default function LoginView({
     >
       {/* Top App Icon & Brand Title */}
       <div className="flex flex-col items-center text-center">
-        <div className="flex h-20 w-20 items-center justify-center rounded-[22px] bg-white shadow-[0_14px_34px_rgba(0,25,60,0.22)]">
+        <div className="flex h-24 w-24 items-center justify-center">
           <svg
             viewBox="0 0 64 64"
-            className="h-12 w-12"
+            className="h-24 w-24 drop-shadow-[0_10px_24px_rgba(0,25,60,0.32)]"
             fill="none"
             aria-hidden="true"
           >
             <defs>
               <linearGradient id="kk-logo-grad" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#4CA6FF" />
-                <stop offset="100%" stopColor="#267CE6" />
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#BAE6FD" />
               </linearGradient>
             </defs>
             <path

@@ -50,8 +50,8 @@ export default function TopNav({
           disabled={examActive || studentLocked}
           className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 disabled:hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50">
-            <svg viewBox="0 0 64 64" className="h-5 w-5" fill="none" aria-hidden="true">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+            <svg viewBox="0 0 64 64" className="h-9 w-9" fill="none" aria-hidden="true">
               <defs>
                 <linearGradient id="kk-topnav-logo" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#4CA6FF" />
