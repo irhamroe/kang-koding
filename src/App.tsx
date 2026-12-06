@@ -608,7 +608,7 @@ export default function App() {
         />
       )}
 
-      {studentLocked && (
+      {studentLocked && (!examActive || showTeacherUnlockModal) && (
         <StudentLockOverlay
           isFullscreen={isFullscreen}
           fullscreenSupported={fullscreenSupported}

@@ -171,6 +171,10 @@ export default function ExamSessionView({
   const [violations, setViolations] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [fullscreenExitCount, setFullscreenExitCount] = useState<number>(0);
+  const [fullscreenWarningModal, setFullscreenWarningModal] = useState<
+    'warning' | 'must_finish' | null
+  >(null);
   const [finishedReport, setFinishedReport] = useState<FinishedExamReport | null>(null);
 
   // Refs for anti-cheat event listeners so they always see latest state without rebinding flicker
@@ -184,6 +188,7 @@ export default function ExamSessionView({
   const armedRef = useRef<boolean>(false);
   const participantRef = useRef<ActiveExamParticipant | null>(null);
   const violationsRef = useRef<number>(0);
+  const fullscreenExitCountRef = useRef<number>(0);
 
   useEffect(() => {
     violationsRef.current = violations;
@@ -264,6 +269,7 @@ export default function ExamSessionView({
       terminatingRef.current = true;
       armedRef.current = false;
       setShowSubmitConfirm(false);
+      setFullscreenWarningModal(null);
       setIsSubmitting(true);
 
       try {
@@ -378,11 +384,33 @@ export default function ExamSessionView({
     };
 
     const handleFullscreenChange = () => {
+      if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
       if (autoFullscreen && !document.fullscreenElement) {
-        triggerViolationTermination(
-          'Keluar Layar Penuh',
-          'Siswa keluar dari mode layar penuh wajib saat sesi ujian masih aktif.',
-        );
+        const part = participantRef.current;
+        const nextExitCount = fullscreenExitCountRef.current + 1;
+        fullscreenExitCountRef.current = nextExitCount;
+        setFullscreenExitCount(nextExitCount);
+        setViolations((v) => v + 1);
+
+        if (nextExitCount >= 3) {
+          logExamEvent(
+            part,
+            'Keluar Layar Penuh (3x)',
+            'critical',
+            `Siswa keluar dari mode layar penuh sebanyak ${nextExitCount} kali. Alert penyelesaian ujian ditampilkan.`,
+          );
+          setFullscreenWarningModal('must_finish');
+        } else {
+          logExamEvent(
+            part,
+            `Peringatan Layar Penuh (${nextExitCount}/3)`,
+            'warning',
+            `Siswa keluar dari mode layar penuh saat ujian aktif (peringatan ke-${nextExitCount} dari 3).`,
+          );
+          setFullscreenWarningModal('warning');
+        }
+      } else if (document.fullscreenElement) {
+        setFullscreenWarningModal((prev) => (prev === 'warning' ? null : prev));
       }
     };
 
@@ -541,6 +569,9 @@ export default function ExamSessionView({
 
     latestCodeRef.current = selectedPaket.starterCode[selectedLanguage];
     terminatingRef.current = false;
+    fullscreenExitCountRef.current = 0;
+    setFullscreenExitCount(0);
+    setFullscreenWarningModal(null);
     setViolations(0);
     setFinishedReport(null);
     setSecondsLeft(active.durationSeconds);
@@ -780,8 +811,18 @@ export default function ExamSessionView({
     return (
       <div>
         {!isFullscreen && (
-          <div className="bg-red-700 px-6 py-2.5 text-center text-xs font-semibold text-white">
-            Layar penuh wajib aktif selama ujian. Klik tombol Layar Penuh di kanan atas segera.
+          <div className="flex flex-wrap items-center justify-center gap-3 bg-amber-600 px-6 py-2.5 text-center text-xs font-semibold text-white">
+            <span>
+              Peringatan: Layar penuh wajib aktif selama ujian
+              {fullscreenExitCount > 0 ? ` (${fullscreenExitCount}/3 keluar layar penuh)` : ''}.
+            </span>
+            <button
+              type="button"
+              onClick={() => void onRequestFullscreen()}
+              className="rounded-md bg-white/20 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-white/30"
+            >
+              Kembali ke Layar Penuh
+            </button>
           </div>
         )}
 
@@ -889,6 +930,81 @@ export default function ExamSessionView({
             }}
           />
         </div>
+
+        {/* Alert Peringatan / Wajib Selesai Keluar Layar Penuh */}
+        {fullscreenWarningModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="exam-fullscreen-alert-title"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    fullscreenWarningModal === 'must_finish'
+                      ? 'bg-red-100 text-red-700'
+                      : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <h2
+                    id="exam-fullscreen-alert-title"
+                    className="text-base font-bold text-slate-900"
+                  >
+                    {fullscreenWarningModal === 'must_finish'
+                      ? `Batas Keluar Layar Penuh Tercapai (${fullscreenExitCount}/3)`
+                      : `Peringatan Keluar Layar Penuh (${fullscreenExitCount}/3)`}
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    {fullscreenWarningModal === 'must_finish'
+                      ? 'Anda telah keluar dari mode layar penuh sebanyak 3 kali selama sesi ujian. Silakan selesaikan dan kumpulkan jawaban ujian Anda sekarang.'
+                      : `Anda terdeteksi keluar dari mode layar penuh saat ujian berlangsung (peringatan ke-${fullscreenExitCount} dari 3). Jika keluar layar penuh hingga 3 kali, Anda akan diminta menyelesaikan ujian.`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center justify-end gap-2.5">
+                {fullscreenWarningModal === 'warning' ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onRequestFullscreen();
+                      setFullscreenWarningModal(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Kembali ke Layar Penuh &amp; Lanjut</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setFullscreenWarningModal(null);
+                      void finalizeExam({
+                        terminated: false,
+                        reason: `Ujian diselesaikan setelah ${fullscreenExitCountRef.current} kali keluar dari mode layar penuh.`,
+                        code: latestCodeRef.current,
+                        violationCount: violationsRef.current,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-800 disabled:bg-slate-300"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {isSubmitting ? 'Menilai & Mengumpulkan...' : 'Selesaikan & Kumpulkan Ujian'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Konfirmasi Selesai & Kumpulkan */}
         {showSubmitConfirm && (
