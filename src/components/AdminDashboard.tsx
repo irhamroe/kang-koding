@@ -2363,6 +2363,70 @@ export default function AdminDashboard({
               </div>
             </div>
 
+            {/* Active Exam Classes Info Banner */}
+            {(() => {
+              const activeExams = examPackages.filter((p) => p.active !== false);
+              if (activeExams.length === 0) return null;
+              const hasAllClasses = activeExams.some(
+                (p) => !p.targetClasses || p.targetClasses.length === 0,
+              );
+              const targetedClasses = Array.from(
+                new Set(activeExams.flatMap((p) => p.targetClasses ?? [])),
+              );
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50/70 px-5 py-4">
+                  <div className="min-w-[240px] flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white uppercase">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+                        Mode Ujian Aktif
+                      </span>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {hasAllClasses
+                          ? 'Berlaku untuk Semua Kelas'
+                          : `Aktif untuk ${targetedClasses.length} Kelas`}
+                      </h3>
+                    </div>
+                    <p className="mt-1.5 text-xs text-slate-700">
+                      {hasAllClasses
+                        ? 'Semua siswa yang login akan langsung diarahkan ke halaman Ujian sesuai paket soal aktif.'
+                        : 'Siswa dari kelas berikut otomatis masuk ke Mode Ujian saat login, sedangkan kelas lainnya tetap melanjutkan Roadmap Belajar:'}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {hasAllClasses ? (
+                        <span className="inline-flex items-center rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-xs font-bold text-blue-800">
+                          Semua Kelas
+                        </span>
+                      ) : (
+                        targetedClasses.map((kelas) => (
+                          <span
+                            key={kelas}
+                            className="inline-flex items-center rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-xs font-bold text-blue-800"
+                          >
+                            {kelas}
+                          </span>
+                        ))
+                      )}
+                      <span className="text-xs text-slate-500">
+                        · {activeExams.length} paket soal aktif (
+                        {activeExams.map((p) => `${p.title} · ${p.durationMinutes} mnt`).join(', ')})
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestionKind('exam');
+                      setSection('questions');
+                    }}
+                    className="shrink-0 rounded-lg border border-blue-300 bg-white px-3.5 py-2 text-xs font-semibold text-blue-800 transition-colors hover:bg-blue-100"
+                  >
+                    Atur di Kelola Soal
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* Locked Exam Sessions Alert & Quick Unlock */}
             {lockedStudents.length > 0 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50/70">
