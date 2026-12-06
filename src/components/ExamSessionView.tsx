@@ -392,10 +392,10 @@ export default function ExamSessionView({
         setFullscreenExitCount(nextExitCount);
         setViolations((v) => v + 1);
 
-        if (nextExitCount >= 3) {
+        if (nextExitCount >= 4) {
           logExamEvent(
             part,
-            'Keluar Layar Penuh (3x)',
+            'Keluar Layar Penuh (4x)',
             'critical',
             `Siswa keluar dari mode layar penuh sebanyak ${nextExitCount} kali. Alert penyelesaian ujian ditampilkan.`,
           );
@@ -814,7 +814,7 @@ export default function ExamSessionView({
           <div className="flex flex-wrap items-center justify-center gap-3 bg-amber-600 px-6 py-2.5 text-center text-xs font-semibold text-white">
             <span>
               Peringatan: Layar penuh wajib aktif selama ujian
-              {fullscreenExitCount > 0 ? ` (${fullscreenExitCount}/3 keluar layar penuh)` : ''}.
+              {fullscreenExitCount > 0 ? ` (${fullscreenExitCount}/4 keluar layar penuh)` : ''}.
             </span>
             <button
               type="button"
@@ -956,13 +956,13 @@ export default function ExamSessionView({
                     className="text-base font-bold text-slate-900"
                   >
                     {fullscreenWarningModal === 'must_finish'
-                      ? `Batas Keluar Layar Penuh Tercapai (${fullscreenExitCount}/3)`
+                      ? `Batas Keluar Layar Penuh Tercapai (${fullscreenExitCount}x)`
                       : `Peringatan Keluar Layar Penuh (${fullscreenExitCount}/3)`}
                   </h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
                     {fullscreenWarningModal === 'must_finish'
-                      ? 'Anda telah keluar dari mode layar penuh sebanyak 3 kali selama sesi ujian. Silakan selesaikan dan kumpulkan jawaban ujian Anda sekarang.'
-                      : `Anda terdeteksi keluar dari mode layar penuh saat ujian berlangsung (peringatan ke-${fullscreenExitCount} dari 3). Jika keluar layar penuh hingga 3 kali, Anda akan diminta menyelesaikan ujian.`}
+                      ? 'Anda telah keluar dari mode layar penuh sebanyak 4 kali selama sesi ujian. Silakan selesaikan dan kumpulkan jawaban ujian Anda sekarang.'
+                      : `Anda terdeteksi keluar dari mode layar penuh saat ujian berlangsung (peringatan ke-${fullscreenExitCount} dari 3). Jika keluar layar penuh untuk ke-4 kalinya, Anda akan diminta menyelesaikan ujian.`}
                   </p>
                 </div>
               </div>
