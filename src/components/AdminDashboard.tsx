@@ -312,7 +312,7 @@ export default function AdminDashboard({
   const [livePresenceUpdatedAt, setLivePresenceUpdatedAt] = useState<string | null>(null);
   const [liveSearch, setLiveSearch] = useState('');
   const [liveClassFilter, setLiveClassFilter] = useState('ALL');
-  const [liveViewFilter, setLiveViewFilter] = useState<'all' | 'module' | 'roadmap' | 'exam'>('all');
+  const [liveViewFilter, setLiveViewFilter] = useState<'all' | 'module' | 'roadmap'>('all');
   const [examMonitorSearch, setExamMonitorSearch] = useState('');
   const [examMonitorClassFilter, setExamMonitorClassFilter] = useState('ALL');
   const [examMonitorStageFilter, setExamMonitorStageFilter] = useState<
@@ -2139,7 +2139,7 @@ export default function AdminDashboard({
       icon: Activity,
       iconTone: 'bg-emerald-50 text-emerald-600',
       activeIconTone: 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30',
-      count: livePresence.length,
+      count: livePresence.filter((p) => p.view !== 'exam').length,
     },
     {
       id: 'logs',
@@ -4654,11 +4654,11 @@ export default function AdminDashboard({
         )}
         {/* ==================== MONITOR SISWA LIVE ==================== */}
         {section === 'live' && (() => {
-          const onlineCount = livePresence.length;
-          const workingModuleCount = livePresence.filter((p) => p.view === 'module').length;
-          const browsingRoadmapCount = livePresence.filter((p) => p.view === 'roadmap').length;
-          const inExamCount = livePresence.filter((p) => p.view === 'exam').length;
-          const filteredLive = livePresence.filter((p) => {
+          const learningPresence = livePresence.filter((p) => p.view !== 'exam');
+          const onlineCount = learningPresence.length;
+          const workingModuleCount = learningPresence.filter((p) => p.view === 'module').length;
+          const browsingRoadmapCount = learningPresence.filter((p) => p.view === 'roadmap').length;
+          const filteredLive = learningPresence.filter((p) => {
             if (liveClassFilter !== 'ALL' && p.kelas !== liveClassFilter) return false;
             if (liveViewFilter !== 'all' && p.view !== liveViewFilter) return false;
             const q = liveSearch.trim().toLowerCase();
@@ -4743,14 +4743,14 @@ export default function AdminDashboard({
               </div>
 
               {/* KPI Cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="flex items-center gap-4 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5]/55 p-5">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/30">
                     <Users className="h-6 w-6" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
-                      Siswa Online
+                      Siswa Online (Belajar)
                     </p>
                     <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-emerald-950">
                       {onlineCount}
@@ -4780,19 +4780,6 @@ export default function AdminDashboard({
                     </p>
                     <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-indigo-950">
                       {browsingRoadmapCount}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7]/60 p-5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm shadow-amber-500/30">
-                    <ShieldAlert className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold tracking-wider text-amber-800 uppercase">
-                      Mode Ujian
-                    </p>
-                    <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-amber-950">
-                      {inExamCount}
                     </p>
                   </div>
                 </div>
@@ -4834,7 +4821,6 @@ export default function AdminDashboard({
                       { id: 'all', label: 'Semua' },
                       { id: 'module', label: 'Mengerjakan Modul' },
                       { id: 'roadmap', label: 'Di Roadmap' },
-                      { id: 'exam', label: 'Mode Ujian' },
                     ] as const
                   ).map((f) => (
                     <button
@@ -4978,8 +4964,8 @@ export default function AdminDashboard({
                       <tr>
                         <td colSpan={6} className="px-4 py-12 text-center">
                           <p className="text-sm font-semibold text-slate-700">
-                            {livePresence.length === 0
-                              ? 'Belum ada siswa yang sedang online saat ini.'
+                            {learningPresence.length === 0
+                              ? 'Belum ada siswa yang sedang belajar di Roadmap saat ini.'
                               : 'Tidak ada siswa online yang cocok dengan filter pencarian.'}
                           </p>
                           <p className="mt-1 text-xs text-slate-500">
