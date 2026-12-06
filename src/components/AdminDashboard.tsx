@@ -4147,7 +4147,7 @@ export default function AdminDashboard({
                                   title="Lihat kode siswa & koreksi dengan AI"
                                 >
                                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>{isInspectingMod ? 'Tutup AI' : 'Kode & AI'}</span>
+                                  <span>{isInspectingMod ? 'Tutup' : 'Periksa & Nilai'}</span>
                                 </button>
                                 <button
                                   type="button"
