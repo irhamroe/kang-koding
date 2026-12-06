@@ -150,6 +150,7 @@ export default function ExamSessionView({
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [violations, setViolations] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [finishedReport, setFinishedReport] = useState<FinishedExamReport | null>(null);
 
   // Refs for anti-cheat event listeners so they always see latest state without rebinding flicker
@@ -212,6 +213,7 @@ export default function ExamSessionView({
       if (!part || terminatingRef.current) return;
       terminatingRef.current = true;
       armedRef.current = false;
+      setShowSubmitConfirm(false);
       setIsSubmitting(true);
 
       try {
@@ -648,14 +650,7 @@ export default function ExamSessionView({
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() =>
-                  finalizeExam({
-                    terminated: false,
-                    reason: 'Dikumpulkan oleh peserta',
-                    code: latestCodeRef.current,
-                    violationCount: violations,
-                  })
-                }
+                onClick={() => setShowSubmitConfirm(true)}
                 className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:bg-slate-300"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -717,6 +712,73 @@ export default function ExamSessionView({
             }}
           />
         </div>
+
+        {/* Konfirmasi Selesai & Kumpulkan */}
+        {showSubmitConfirm && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="exam-submit-confirm-title"
+          >
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-start gap-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <h2
+                    id="exam-submit-confirm-title"
+                    className="text-base font-bold text-slate-900"
+                  >
+                    Konfirmasi Selesai &amp; Kumpulkan
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    Apakah Anda yakin ingin mengakhiri sesi ujian dan mengumpulkan jawaban sekarang?
+                    Setelah dikumpulkan, jawaban akan langsung dinilai dan Anda tidak dapat mengubah
+                    kode kembali.
+                  </p>
+                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    <div className="flex items-center justify-between">
+                      <span>Sisa Waktu:</span>
+                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                        {formatTimer(secondsLeft)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowSubmitConfirm(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setShowSubmitConfirm(false);
+                    void finalizeExam({
+                      terminated: false,
+                      reason: 'Dikumpulkan oleh peserta',
+                      code: latestCodeRef.current,
+                      violationCount: violations,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:bg-slate-300"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isSubmitting ? 'Mengumpulkan...' : 'Ya, Kumpulkan Sekarang'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
