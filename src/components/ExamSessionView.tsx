@@ -189,8 +189,9 @@ export default function ExamSessionView({
     violationsRef.current = violations;
   }, [violations]);
 
-  // Live presence heartbeat (Monitor Siswa) selama di lobi maupun saat ujian berlangsung
+  // Live presence heartbeat (Monitor Ujian) selama di lobi maupun saat ujian berlangsung
   const presenceNis = participant?.nis || (authSession?.role === 'student' ? authSession.nis : '') || '';
+  const lobbyPaket = activePackages.find((p) => p.id === selectedPaketId) ?? activePackages[0];
   usePresenceHeartbeat(
     presenceNis
       ? {
@@ -200,13 +201,19 @@ export default function ExamSessionView({
           view: 'exam',
           moduleId: participant ? `exam:${participant.paket.id}` : undefined,
           moduleTitle: participant
-            ? `Ujian: ${participant.paket.title}`
+            ? participant.paket.title
             : finishedReport
-              ? 'Ujian selesai dikumpulkan'
-              : 'Lobi Persiapan Ujian',
+              ? `${finishedReport.participant.paket.title} (Selesai)`
+              : lobbyPaket
+                ? `Lobi: ${lobbyPaket.title}`
+                : 'Lobi Persiapan Ujian',
           runStatus: participant ? (isSubmitting ? 'running' : 'idle') : undefined,
           codeLines: participant ? latestCodeRef.current.split('\n').length : undefined,
           codeSnippet: participant ? latestCodeRef.current.slice(0, 6000) : undefined,
+          examStage: participant ? 'active' : finishedReport ? 'finished' : 'lobby',
+          examSecondsLeft: participant ? secondsLeft : undefined,
+          examViolations: participant ? violations : undefined,
+          isFullscreen,
         }
       : null,
     Boolean(presenceNis),

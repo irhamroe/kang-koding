@@ -13,6 +13,7 @@ import {
 
 export type PresenceView = 'roadmap' | 'module' | 'exam' | 'compiler';
 export type PresenceRunStatus = 'idle' | 'running' | 'waiting_input' | 'success' | 'error';
+export type PresenceExamStage = 'lobby' | 'active' | 'finished';
 
 export interface PresenceRecord {
   nis: string;
@@ -26,6 +27,10 @@ export interface PresenceRecord {
   codeSnippet?: string;
   completedCount?: number;
   totalModules?: number;
+  examStage?: PresenceExamStage;
+  examSecondsLeft?: number;
+  examViolations?: number;
+  isFullscreen?: boolean;
   tabVisible: boolean;
   startedAt: string;
   moduleStartedAt?: string;
@@ -54,6 +59,7 @@ function num(value: unknown): number | undefined {
 
 const VIEWS: PresenceView[] = ['roadmap', 'module', 'exam', 'compiler'];
 const RUN_STATUSES: PresenceRunStatus[] = ['idle', 'running', 'waiting_input', 'success', 'error'];
+const EXAM_STAGES: PresenceExamStage[] = ['lobby', 'active', 'finished'];
 
 export function sanitizePresenceInput(raw: Record<string, unknown> | undefined): Omit<
   PresenceRecord,
@@ -67,6 +73,9 @@ export function sanitizePresenceInput(raw: Record<string, unknown> | undefined):
   const runStatus = RUN_STATUSES.includes(raw.runStatus as PresenceRunStatus)
     ? (raw.runStatus as PresenceRunStatus)
     : undefined;
+  const examStage = EXAM_STAGES.includes(raw.examStage as PresenceExamStage)
+    ? (raw.examStage as PresenceExamStage)
+    : undefined;
   return {
     nis,
     nama,
@@ -79,6 +88,10 @@ export function sanitizePresenceInput(raw: Record<string, unknown> | undefined):
     codeSnippet: typeof raw.codeSnippet === 'string' ? raw.codeSnippet.slice(0, 6000) : undefined,
     completedCount: num(raw.completedCount),
     totalModules: num(raw.totalModules),
+    examStage,
+    examSecondsLeft: num(raw.examSecondsLeft),
+    examViolations: num(raw.examViolations),
+    isFullscreen: typeof raw.isFullscreen === 'boolean' ? raw.isFullscreen : undefined,
     tabVisible: raw.tabVisible !== false,
     userAgent: str(raw.userAgent, 200) || undefined,
   };

@@ -77,6 +77,7 @@ interface AdminDashboardProps {
 
 type AdminSection =
   | 'overview'
+  | 'exam-monitor'
   | 'submissions'
   | 'questions'
   | 'grades'
@@ -99,12 +100,24 @@ interface LiveStudentPresence {
   codeSnippet?: string;
   completedCount: number;
   totalModules: number;
+  examStage?: 'lobby' | 'active' | 'finished';
+  examSecondsLeft?: number;
+  examViolations?: number;
+  isFullscreen?: boolean;
   tabVisible: boolean;
   startedAt: string;
   moduleStartedAt?: string;
   lastSeen: string;
   secondsSinceSeen: number;
   status: 'online' | 'idle';
+}
+
+function formatExamClock(seconds?: number): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '-';
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 function formatRelativeSeconds(seconds: number): string {
@@ -300,6 +313,11 @@ export default function AdminDashboard({
   const [liveSearch, setLiveSearch] = useState('');
   const [liveClassFilter, setLiveClassFilter] = useState('ALL');
   const [liveViewFilter, setLiveViewFilter] = useState<'all' | 'module' | 'roadmap' | 'exam'>('all');
+  const [examMonitorSearch, setExamMonitorSearch] = useState('');
+  const [examMonitorClassFilter, setExamMonitorClassFilter] = useState('ALL');
+  const [examMonitorStageFilter, setExamMonitorStageFilter] = useState<
+    'all' | 'active' | 'lobby' | 'finished'
+  >('all');
   const [inspectingLiveStudent, setInspectingLiveStudent] = useState<LiveStudentPresence | null>(
     null,
   );
@@ -377,8 +395,9 @@ export default function AdminDashboard({
       setLivePresence([]);
       return;
     }
-    void loadLivePresence(section !== 'live');
-    const intervalMs = section === 'live' ? 6_000 : 20_000;
+    const isLiveSection = section === 'live' || section === 'exam-monitor';
+    void loadLivePresence(!isLiveSection);
+    const intervalMs = isLiveSection ? 6_000 : 20_000;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadLivePresence(true);
@@ -2053,10 +2072,20 @@ export default function AdminDashboard({
       activeIconTone: 'bg-blue-600 text-white shadow-sm shadow-blue-600/30',
     },
     {
-      id: 'submissions',
+      id: 'exam-monitor',
       label: 'Monitor Ujian',
+      tag: 'Live Ujian',
+      subtitle: 'Pantau aktivitas peserta yang sedang login dan mengerjakan ujian secara real-time',
+      icon: Activity,
+      iconTone: 'bg-sky-50 text-sky-600',
+      activeIconTone: 'bg-sky-600 text-white shadow-sm shadow-sky-600/30',
+      count: livePresence.filter((p) => p.view === 'exam').length,
+    },
+    {
+      id: 'submissions',
+      label: 'Hasil Ujian',
       tag: 'Evaluasi',
-      subtitle: 'Kontrol kiriman kode Python siswa, status eksekusi, pelanggaran, dan penilaian guru',
+      subtitle: 'Daftar hasil kiriman ujian siswa, status eksekusi, pelanggaran, dan penilaian guru',
       icon: Code2,
       iconTone: 'bg-cyan-50 text-cyan-600',
       activeIconTone: 'bg-cyan-600 text-white shadow-sm shadow-cyan-600/30',
@@ -2730,6 +2759,391 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+
+        {/* ==================== 1A. MONITOR UJIAN LIVE ==================== */}
+        {section === 'exam-monitor' && (() => {
+          const examPresence = livePresence.filter((p) => p.view === 'exam');
+          const activeWorkingCount = examPresence.filter(
+            (p) => p.examStage === 'active' || (!p.examStage && Boolean(p.moduleId)),
+          ).length;
+          const lobbyOrDoneCount = examPresence.length - activeWorkingCount;
+          const filteredExamLive = examPresence.filter((p) => {
+            if (examMonitorClassFilter !== 'ALL' && p.kelas !== examMonitorClassFilter) return false;
+            const stage =
+              p.examStage ?? (p.moduleId ? 'active' : 'lobby');
+            if (examMonitorStageFilter !== 'all' && stage !== examMonitorStageFilter) return false;
+            const q = examMonitorSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              p.nama.toLowerCase().includes(q) ||
+              p.nis.toLowerCase().includes(q) ||
+              p.kelas.toLowerCase().includes(q) ||
+              (p.moduleTitle ?? '').toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <div className="space-y-5">
+              {/* Header & Auto-Refresh Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
+                    <Activity className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-bold text-slate-900">
+                        Monitor Aktivitas Ujian Real-Time
+                      </h2>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                        Auto-Refresh 6 dtk
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Pantau peserta yang sedang masuk ruang ujian, sisa waktu, status layar penuh, pelanggaran, dan kode yang sedang diketik secara langsung.
+                      {livePresenceUpdatedAt
+                        ? ` · Diperbarui ${new Date(livePresenceUpdatedAt).toLocaleTimeString('id-ID')}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSection('submissions')}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800 transition-colors hover:bg-blue-100"
+                  >
+                    <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Buka Hasil Ujian ({submissions.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadLivePresence(false)}
+                    disabled={livePresenceLoading}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${livePresenceLoading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Segarkan</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Locked Exam Sessions Quick Unlock (if any) */}
+              {lockedStudents.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/70 px-5 py-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-amber-950">
+                      Peserta Terkunci Pelanggaran ({lockedStudents.length}):
+                    </p>
+                    {lockedStudents.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={unlockingAllLocked}
+                        onClick={() => void handleUnlockAllLockedExams()}
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        <Unlock className="h-3 w-3" aria-hidden="true" />
+                        <span>Buka Kunci Semua</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {lockedStudents.map((s) => (
+                      <div
+                        key={s.nis}
+                        className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs"
+                      >
+                        <span className="font-semibold text-slate-900">
+                          {s.nama} ({s.kelas})
+                        </span>
+                        <button
+                          type="button"
+                          disabled={unlockingNis === s.nis || unlockingAllLocked}
+                          onClick={() => void handleUnlockExam(s.nis, s.nama)}
+                          className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          <Unlock className="h-3 w-3" aria-hidden="true" />
+                          <span>{unlockingNis === s.nis ? '...' : 'Buka Kunci'}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* KPI Cards */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="flex items-center gap-4 rounded-2xl border border-sky-200/80 bg-gradient-to-br from-[#F0F9FF] to-[#E0F2FE]/60 p-5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm shadow-sky-600/30">
+                    <Users className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-wider text-sky-800 uppercase">
+                      Peserta Ujian Online
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-sky-950">
+                      {examPresence.length}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5]/55 p-5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/30">
+                    <Code2 className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-wider text-emerald-800 uppercase">
+                      Sedang Mengerjakan
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-emerald-950">
+                      {activeWorkingCount}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-[#EEF2FF] to-[#E0E7FF]/55 p-5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/30">
+                    <Clock className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-wider text-indigo-800 uppercase">
+                      Di Lobi / Selesai
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-indigo-950">
+                      {lobbyOrDoneCount}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 rounded-2xl border border-rose-200/80 bg-gradient-to-br from-[#FFF1F2] to-[#FFE4E6]/60 p-5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-sm shadow-rose-600/30">
+                    <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-wider text-rose-800 uppercase">
+                      Terkunci Pelanggaran
+                    </p>
+                    <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-rose-950">
+                      {lockedStudents.length}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={examMonitorSearch}
+                      onChange={(e) => setExamMonitorSearch(e.target.value)}
+                      placeholder="Cari peserta, NIS, atau paket ujian..."
+                      className="h-10 w-64 rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm"
+                    />
+                  </div>
+                  <select
+                    value={examMonitorClassFilter}
+                    onChange={(e) => setExamMonitorClassFilter(e.target.value)}
+                    className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    <option value="ALL">Semua Kelas</option>
+                    {classes.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                  {(
+                    [
+                      { id: 'all', label: 'Semua' },
+                      { id: 'active', label: 'Sedang Ujian' },
+                      { id: 'lobby', label: 'Di Lobi' },
+                      { id: 'finished', label: 'Selesai' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setExamMonitorStageFilter(f.id)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                        examMonitorStageFilter === f.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Exam Participants Table */}
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3">Peserta &amp; Status</th>
+                      <th className="px-4 py-3">Kelas</th>
+                      <th className="px-4 py-3">Paket Soal &amp; Tahap</th>
+                      <th className="px-4 py-3 text-center">Sisa Waktu</th>
+                      <th className="px-4 py-3 text-center">Pengawasan</th>
+                      <th className="px-4 py-3 text-right">Terakhir Aktif</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredExamLive.map((p) => {
+                      const isOnline = p.status === 'online';
+                      const stage = p.examStage ?? (p.moduleId ? 'active' : 'lobby');
+                      const viol = p.examViolations ?? 0;
+                      return (
+                        <tr key={p.nis} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                  isOnline
+                                    ? 'bg-emerald-500 ring-4 ring-emerald-100'
+                                    : 'bg-amber-400 ring-4 ring-amber-100'
+                                }`}
+                              />
+                              <div>
+                                <div className="font-semibold text-slate-900">{p.nama}</div>
+                                <div className="flex items-center gap-1.5 font-mono text-xs text-slate-500">
+                                  <span>{p.nis}</span>
+                                  <span>·</span>
+                                  <span
+                                    className={`font-sans text-[11px] font-semibold ${
+                                      isOnline ? 'text-emerald-700' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {isOnline ? 'Online' : 'Tab di belakang'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap font-medium text-slate-700">
+                            {p.kelas}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  stage === 'active'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : stage === 'finished'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {stage === 'active'
+                                  ? 'Sedang Ujian'
+                                  : stage === 'finished'
+                                    ? 'Selesai'
+                                    : 'Lobi Persiapan'}
+                              </span>
+                              {typeof p.codeLines === 'number' && stage === 'active' && (
+                                <span className="font-mono text-[11px] text-slate-500">
+                                  {p.codeLines} baris kode
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs font-semibold text-slate-800">
+                              {p.moduleTitle || 'Ruang Ujian'}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-center font-mono text-xs font-bold tabular-nums text-slate-800">
+                            {stage === 'active' ? (
+                              <span
+                                className={
+                                  (p.examSecondsLeft ?? 999) <= 300
+                                    ? 'text-rose-600'
+                                    : 'text-slate-900'
+                                }
+                              >
+                                {formatExamClock(p.examSecondsLeft)}
+                              </span>
+                            ) : (
+                              <span className="font-normal text-slate-400">-</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                              {stage === 'active' && (
+                                <span
+                                  className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    p.isFullscreen === false
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                                >
+                                  {p.isFullscreen === false ? 'Non-Fullscreen' : 'Fullscreen'}
+                                </span>
+                              )}
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                  viol > 0
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {viol} pelanggaran
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
+                              <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                              <span>{formatRelativeSeconds(p.secondsSinceSeen)}</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {p.codeSnippet !== undefined && stage === 'active' ? (
+                              <button
+                                type="button"
+                                onClick={() => setInspectingLiveStudent(p)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                                <span>Lihat Kode Live</span>
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-400">-</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredExamLive.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-12 text-center">
+                          <p className="text-sm font-semibold text-slate-700">
+                            {examPresence.length === 0
+                              ? 'Belum ada peserta yang sedang berada di ruang ujian saat ini.'
+                              : 'Tidak ada peserta ujian yang cocok dengan filter pencarian.'}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Peserta akan otomatis muncul di sini saat login dan membuka halaman Ujian. Untuk melihat jawaban yang sudah dikumpulkan, buka menu <strong>Hasil Ujian</strong>.
+                          </p>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ==================== 1B. HASIL PEKERJAAN SISWA ==================== */}
         {section === 'submissions' && (
@@ -4577,54 +4991,54 @@ export default function AdminDashboard({
                   </tbody>
                 </table>
               </div>
-
-              {/* Modal Cuplikan Kode Live Siswa */}
-              {inspectingLiveStudent && (
-                <div
-                  className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-                  role="dialog"
-                  aria-modal="true"
-                  onClick={() => setInspectingLiveStudent(null)}
-                >
-                  <div
-                    className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                          <h3 className="text-base font-bold text-slate-900">
-                            Kode Live — {inspectingLiveStudent.nama}
-                          </h3>
-                        </div>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          NIS {inspectingLiveStudent.nis} · {inspectingLiveStudent.kelas} ·{' '}
-                          {inspectingLiveStudent.moduleTitle || 'Modul Belajar'} · Diperbarui{' '}
-                          {formatRelativeSeconds(inspectingLiveStudent.secondsSinceSeen)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setInspectingLiveStudent(null)}
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                      >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="overflow-y-auto p-5">
-                      <pre className="max-h-[55vh] overflow-auto rounded-xl bg-[#0F172A] p-4 font-mono text-xs leading-relaxed text-slate-100 whitespace-pre-wrap">
-                        {inspectingLiveStudent.codeSnippet?.trim()
-                          ? inspectingLiveStudent.codeSnippet
-                          : '# (Editor siswa saat ini masih kosong)'}
-                      </pre>
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           );
         })()}
+
+        {/* Modal Cuplikan Kode Live Siswa (dipakai bersama oleh Monitor Ujian & Monitor Siswa) */}
+        {inspectingLiveStudent && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setInspectingLiveStudent(null)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                    <h3 className="text-base font-bold text-slate-900">
+                      Kode Live — {inspectingLiveStudent.nama}
+                    </h3>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    NIS {inspectingLiveStudent.nis} · {inspectingLiveStudent.kelas} ·{' '}
+                    {inspectingLiveStudent.moduleTitle || 'Aktivitas Belajar'} · Diperbarui{' '}
+                    {formatRelativeSeconds(inspectingLiveStudent.secondsSinceSeen)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectingLiveStudent(null)}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="overflow-y-auto p-5">
+                <pre className="max-h-[55vh] overflow-auto rounded-xl bg-[#0F172A] p-4 font-mono text-xs leading-relaxed text-slate-100 whitespace-pre-wrap">
+                  {inspectingLiveStudent.codeSnippet?.trim()
+                    ? inspectingLiveStudent.codeSnippet
+                    : '# (Editor siswa saat ini masih kosong)'}
+                </pre>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ==================== 3. KELOLA NILAI (GRADEBOOK) ==================== */}
         {section === 'grades' && (

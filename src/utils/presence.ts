@@ -12,6 +12,10 @@ export interface PresencePayload {
   codeSnippet?: string;
   completedCount?: number;
   totalModules?: number;
+  examStage?: 'lobby' | 'active' | 'finished';
+  examSecondsLeft?: number;
+  examViolations?: number;
+  isFullscreen?: boolean;
 }
 
 const HEARTBEAT_INTERVAL_MS = 18_000;
@@ -47,7 +51,16 @@ export function usePresenceHeartbeat(payload: PresencePayload | null, enabled = 
 
   // Kunci perubahan penting (tanpa isi kode) untuk memicu heartbeat cepat saat aktivitas berubah
   const changeKey = payload
-    ? [payload.nis, payload.view, payload.moduleId ?? '', payload.runStatus ?? '', payload.completedCount ?? 0].join('|')
+    ? [
+        payload.nis,
+        payload.view,
+        payload.moduleId ?? '',
+        payload.runStatus ?? '',
+        payload.completedCount ?? 0,
+        payload.examStage ?? '',
+        payload.examViolations ?? 0,
+        payload.isFullscreen ? '1' : '0',
+      ].join('|')
     : '';
 
   const send = (beacon = false) => {
