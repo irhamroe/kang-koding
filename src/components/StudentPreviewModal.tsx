@@ -673,7 +673,7 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                         >
                           <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Kirim Jawaban</span>
+                          <span>Uji Kasus</span>
                         </button>
                       </div>
                     </div>
