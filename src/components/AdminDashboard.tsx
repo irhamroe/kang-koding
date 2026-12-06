@@ -1697,6 +1697,10 @@ export default function AdminDashboard({
       });
       const data = await resp.json();
       if (resp.ok && data.ok) {
+        setModuleGradeInput((prev) => ({
+          ...prev,
+          [key]: grade === null ? '' : String(grade),
+        }));
         setBanner({ type: 'success', text: `Nilai modul "${moduleTitle}" untuk NIS ${nis} berhasil disimpan.` });
       } else {
         setBanner({ type: 'error', text: data.error || 'Gagal menyimpan nilai modul.' });
@@ -1730,11 +1734,16 @@ export default function AdminDashboard({
 
   useEffect(() => {
     if (!token || !inspectingRoadmapStudent) return;
-    const { nis, completedModules } = inspectingRoadmapStudent;
-    completedModules.forEach((moduleId) => {
+    const { nis, completedModules, moduleSubmissions } = inspectingRoadmapStudent;
+    const idsToLoad = new Set<string>([
+      ...completedModules,
+      ...Object.keys(moduleSubmissions ?? {}),
+      ...learningModules.map((m) => m.id),
+    ]);
+    idsToLoad.forEach((moduleId) => {
       loadModuleGrade(nis, moduleId);
     });
-  }, [token, inspectingRoadmapStudent, loadModuleGrade]);
+  }, [token, inspectingRoadmapStudent, learningModules, loadModuleGrade]);
 
   // --- Settings Handlers ---
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -4066,29 +4075,32 @@ export default function AdminDashboard({
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              {done ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    value={moduleGradeInput[`${inspectingRoadmapStudent.nis}:${mod.id}`] ?? ''}
-                                    onChange={(e) => setModuleGradeInput((prev) => ({ ...prev, [`${inspectingRoadmapStudent.nis}:${mod.id}`]: e.target.value }))}
-                                    placeholder="–"
-                                    className="h-7 w-16 rounded border border-slate-300 px-2 text-right text-xs focus:border-blue-500 focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveModuleGrade(inspectingRoadmapStudent.nis, mod.id, mod.title)}
-                                    disabled={savingModuleGrade[`${inspectingRoadmapStudent.nis}:${mod.id}`]}
-                                    className="rounded bg-indigo-600 px-2 py-1 text-[10px] text-white disabled:opacity-60 hover:bg-indigo-700"
-                                  >
-                                    Simpan
-                                  </button>
-                                </div>
-                              ) : (
-                                <span className="text-xs text-slate-400">–</span>
-                              )}
+                              <div className="inline-flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={moduleGradeInput[`${inspectingRoadmapStudent.nis}:${mod.id}`] ?? ''}
+                                  onChange={(e) =>
+                                    setModuleGradeInput((prev) => ({
+                                      ...prev,
+                                      [`${inspectingRoadmapStudent.nis}:${mod.id}`]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="–"
+                                  className="h-7 w-16 rounded border border-slate-300 px-2 text-right text-xs font-mono font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSaveModuleGrade(inspectingRoadmapStudent.nis, mod.id, mod.title)
+                                  }
+                                  disabled={savingModuleGrade[`${inspectingRoadmapStudent.nis}:${mod.id}`]}
+                                  className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-60 hover:bg-indigo-700"
+                                >
+                                  Simpan
+                                </button>
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-1.5">
