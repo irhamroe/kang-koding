@@ -9,6 +9,7 @@ import TopNav from './components/TopNav';
 import WelcomeView from './components/WelcomeView';
 import { EXAM_PACKAGES, LEARNING_MODULES } from './data/curriculum';
 import { playViolationAlertSound, primeViolationAudio } from './utils/alertSound';
+import { sendPresenceLeave } from './utils/presence';
 import { useRealtimeSync } from './utils/realtimeSync';
 import type {
   AppView,
@@ -465,8 +466,22 @@ export default function App() {
     }
   };
 
+  // Kirim sinyal keluar saat siswa menutup tab browser
+  useEffect(() => {
+    if (authSession?.role !== 'student' || !authSession.nis) return;
+    const nis = authSession.nis;
+    const handlePageHide = () => sendPresenceLeave(nis);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [authSession?.role, authSession?.nis]);
+
   const handleLogout = () => {
     if (examActive || studentLocked) return;
+    if (authSession?.role === 'student' && authSession.nis) {
+      sendPresenceLeave(authSession.nis);
+    }
     writeStoredAuthSession(null);
     setAuthSession(null);
     setAdminToken(null);
@@ -476,6 +491,9 @@ export default function App() {
   };
 
   const handleTeacherUnlockLogout = () => {
+    if (authSession?.role === 'student' && authSession.nis) {
+      sendPresenceLeave(authSession.nis);
+    }
     setShowTeacherUnlockModal(false);
     setStudentLockReason(null);
     setStudentViolations(0);

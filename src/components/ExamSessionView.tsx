@@ -18,6 +18,7 @@ import type {
   ExamSettings,
   Language,
 } from '../types';
+import { usePresenceHeartbeat } from '../utils/presence';
 import { triggerCrossTabSyncNotice } from '../utils/realtimeSync';
 import PythonCompilerView from './PythonCompilerView';
 
@@ -187,6 +188,29 @@ export default function ExamSessionView({
   useEffect(() => {
     violationsRef.current = violations;
   }, [violations]);
+
+  // Live presence heartbeat (Monitor Siswa) selama di lobi maupun saat ujian berlangsung
+  const presenceNis = participant?.nis || (authSession?.role === 'student' ? authSession.nis : '') || '';
+  usePresenceHeartbeat(
+    presenceNis
+      ? {
+          nis: presenceNis,
+          nama: participant?.nama || authSession?.nama || 'Siswa',
+          kelas: participant?.kelas || authSession?.kelas || '-',
+          view: 'exam',
+          moduleId: participant ? `exam:${participant.paket.id}` : undefined,
+          moduleTitle: participant
+            ? `Ujian: ${participant.paket.title}`
+            : finishedReport
+              ? 'Ujian selesai dikumpulkan'
+              : 'Lobi Persiapan Ujian',
+          runStatus: participant ? (isSubmitting ? 'running' : 'idle') : undefined,
+          codeLines: participant ? latestCodeRef.current.split('\n').length : undefined,
+          codeSnippet: participant ? latestCodeRef.current.slice(0, 6000) : undefined,
+        }
+      : null,
+    Boolean(presenceNis),
+  );
 
   useEffect(() => {
     participantRef.current = participant;

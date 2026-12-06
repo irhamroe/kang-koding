@@ -33,6 +33,7 @@ import {
   type BrowserPythonController,
   type BrowserUiOptions,
 } from '../utils/browserPython';
+import { usePresenceHeartbeat } from '../utils/presence';
 import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import CodeEditor from './CodeEditor';
 import MaterialContent from './MaterialContent';
@@ -250,6 +251,26 @@ export default function StudentRoadmapView({
     const nextId = segSeqRef.current++;
     setOutputSegments((prev) => [...prev, { id: nextId, kind, text }]);
   }, []);
+
+  // Live presence heartbeat untuk Monitor Siswa di halaman admin
+  usePresenceHeartbeat(
+    authSession.role === 'student' && authSession.nis
+      ? {
+          nis: authSession.nis,
+          nama: authSession.nama,
+          kelas: authSession.kelas ?? '-',
+          view: activeEntry ? 'module' : 'roadmap',
+          moduleId: activeEntry?.module.id ?? currentNextModule?.id,
+          moduleTitle: activeEntry?.module.title ?? currentNextModule?.title,
+          runStatus: activeEntry ? (isTesting ? 'running' : runStatus) : undefined,
+          codeLines: activeEntry ? code.split('\n').length : undefined,
+          codeSnippet: activeEntry ? code.slice(0, 6000) : undefined,
+          completedCount,
+          totalModules: modules.length,
+        }
+      : null,
+    authSession.role === 'student',
+  );
 
   const closeStream = useCallback(async (stopBackend = false) => {
     if (eventSourceRef.current) {

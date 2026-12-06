@@ -67,6 +67,13 @@ import {
   verifyTeacherPasscode,
   verifyTeacherToken,
 } from './store.ts';
+import {
+  PRESENCE_TTL_MS,
+  listActivePresence,
+  recordPresence,
+  removePresence,
+  sanitizePresenceInput,
+} from './presence.ts';
 import type {
   ExamPackage,
   ExamStatus,
@@ -145,6 +152,7 @@ export async function createApiApp(): Promise<express.Express> {
       if (
         req.path.startsWith('/api/') &&
         !req.path.startsWith('/api/compile/') &&
+        !req.path.startsWith('/api/presence/') &&
         req.path !== '/api/sync/stream'
       ) {
         await initStore(true);
@@ -221,6 +229,55 @@ export async function createApiApp(): Promise<express.Express> {
 
   app.get('/api/libraries', (_req, res) => {
     res.json({ libraries: LIBRARY_CATALOG });
+  });
+
+  // --- Live Student Presence (Monitor Siswa Online) ---
+  app.post('/api/presence/heartbeat', async (req, res) => {
+    const input = sanitizePresenceInput(req.body);
+    if (!input) {
+      res.status(400).json({ error: 'Data heartbeat siswa tidak lengkap.' });
+      return;
+    }
+    await recordPresence(input);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/presence/leave', async (req, res) => {
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    if (nis) {
+      await removePresence(nis);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/presence', requireTeacherAuth, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    const active = await listActivePresence();
+    const modules = listLearningModules();
+    const moduleTitleById = new Map(modules.map((m) => [m.id, m.title]));
+    const studentsByNis = new Map(listStudents().map((s) => [s.nis.toLowerCase(), s]));
+    const now = Date.now();
+    res.json({
+      serverTime: new Date(now).toISOString(),
+      ttlMs: PRESENCE_TTL_MS,
+      totalModules: modules.length,
+      presence: active.map((p) => {
+        const student = studentsByNis.get(p.nis.toLowerCase());
+        const completedCount =
+          student?.completedModules?.length ?? p.completedCount ?? 0;
+        const secondsSinceSeen = Math.max(0, Math.round((now - new Date(p.lastSeen).getTime()) / 1000));
+        return {
+          ...p,
+          kelas: student?.kelas || p.kelas,
+          moduleTitle: p.moduleTitle || (p.moduleId ? moduleTitleById.get(p.moduleId) : undefined),
+          completedCount,
+          totalModules: modules.length,
+          secondsSinceSeen,
+          status: secondsSinceSeen <= 75 && p.tabVisible ? 'online' : 'idle',
+        };
+      }),
+    });
   });
 
   // --- Admin / Teacher Auth Endpoints ---

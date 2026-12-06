@@ -677,3 +677,85 @@ export function deleteSubmissionsBatchFromFirestore(ids: string[]): void {
     },
   );
 }
+
+// --- Live Student Presence (disimpan di root terpisah agar tidak ikut termuat saat sinkronisasi store) ---
+const PRESENCE_RTDB_ROOT = 'kangkoding_presence';
+const PRESENCE_COLLECTION = 'kangkoding_presence';
+
+async function rtdbPresenceRequest<T = unknown>(
+  config: NonNullable<typeof rtdbConfig>,
+  method: 'GET' | 'PUT' | 'DELETE',
+  key?: string,
+  body?: unknown,
+): Promise<T> {
+  const token = await getRtdbAccessToken(config);
+  const endpoint = `${config.url}/${PRESENCE_RTDB_ROOT}${key ? `/${key}` : ''}.json`;
+  const resp = await fetch(endpoint, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body !== undefined ? { body: JSON.stringify(stripUndefined(body)) } : {}),
+    signal: AbortSignal.timeout(RTDB_TIMEOUT_MS),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`RTDB presence ${method} gagal (${resp.status}): ${errText.slice(0, 200)}`);
+  }
+  if (method === 'DELETE') return null as T;
+  return (await resp.json()) as T;
+}
+
+export function isRemotePresenceAvailable(): boolean {
+  return Boolean(rtdbConfig || firestoreDb);
+}
+
+export async function writePresenceRecord(id: string, record: object): Promise<void> {
+  const key = toSafeDocId(id);
+  try {
+    if (rtdbConfig) {
+      await rtdbPresenceRequest(rtdbConfig, 'PUT', key, record);
+      return;
+    }
+    if (firestoreDb) {
+      await firestoreDb.collection(PRESENCE_COLLECTION).doc(key).set(stripUndefined(record));
+    }
+  } catch (err) {
+    console.error('[Firebase] Gagal menyimpan presence siswa:', err);
+  }
+}
+
+export async function deletePresenceRecord(id: string): Promise<void> {
+  const key = toSafeDocId(id);
+  try {
+    if (rtdbConfig) {
+      await rtdbPresenceRequest(rtdbConfig, 'DELETE', key);
+      return;
+    }
+    if (firestoreDb) {
+      await firestoreDb.collection(PRESENCE_COLLECTION).doc(key).delete();
+    }
+  } catch (err) {
+    console.error('[Firebase] Gagal menghapus presence siswa:', err);
+  }
+}
+
+export async function readPresenceRecords(): Promise<Record<string, unknown>[] | null> {
+  try {
+    if (rtdbConfig) {
+      const raw = await rtdbPresenceRequest<Record<string, Record<string, unknown>> | null>(
+        rtdbConfig,
+        'GET',
+      );
+      return raw ? Object.values(raw) : [];
+    }
+    if (firestoreDb) {
+      const snap = await firestoreDb.collection(PRESENCE_COLLECTION).get();
+      return snap.docs.map((d) => d.data() as Record<string, unknown>);
+    }
+  } catch (err) {
+    console.error('[Firebase] Gagal membaca presence siswa:', err);
+  }
+  return null;
+}
