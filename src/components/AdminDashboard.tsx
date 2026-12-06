@@ -605,8 +605,12 @@ export default function AdminDashboard({
     [appendTestSegment],
   );
 
-  const handleRunSubmittedCode = async () => {
-    if (!inspectingSubmission) return;
+  const handleRunSubmittedCode = async (sourceOverride?: string) => {
+    const source =
+      typeof sourceOverride === 'string'
+        ? sourceOverride
+        : (inspectingSubmission?.code ?? '');
+    if (typeof sourceOverride !== 'string' && !inspectingSubmission) return;
     await closeTestRunStream(true);
     setTestRunSegments([]);
     setTestRunUiPreview(null);
@@ -616,7 +620,6 @@ export default function AdminDashboard({
     setTestRunInputVal('');
     setTestRunStatusDetail('');
 
-    const source = inspectingSubmission.code || '';
     if (!source.trim()) {
       appendTestSegment('stderr', 'Kode program kosong dan tidak dapat dijalankan.\n');
       setTestRunStatus('error');
@@ -997,6 +1000,7 @@ export default function AdminDashboard({
   };
 
   const handleSelectRoadmapAiModule = (student: RoadmapProgressEntry, modId: string) => {
+    void resetTestRunState();
     if (inspectingRoadmapModuleId === modId) {
       setInspectingRoadmapModuleId(null);
       setRoadmapAiRec(null);
@@ -4604,11 +4608,45 @@ export default function AdminDashboard({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          {savedSub
-                            ? 'Kode Jawaban Siswa (dapat disesuaikan sebelum analisis jika perlu)'
-                            : 'Belum ada kode tersimpan otomatis untuk modul ini — tempel kode siswa di bawah untuk dianalisis AI'}
-                        </label>
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            {savedSub
+                              ? 'Kode Jawaban Siswa (dapat disesuaikan sebelum analisis jika perlu)'
+                              : 'Belum ada kode tersimpan otomatis untuk modul ini — tempel kode siswa di bawah untuk dianalisis AI'}
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            {(testRunStatus !== 'idle' || testRunSegments.length > 0) && (
+                              <button
+                                type="button"
+                                onClick={() => void resetTestRunState()}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-100"
+                              >
+                                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                <span>Reset Output</span>
+                              </button>
+                            )}
+                            {testRunStatus === 'running' || testRunStatus === 'waiting_input' ? (
+                              <button
+                                type="button"
+                                onClick={handleStopSubmittedCodeRun}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-rose-700"
+                              >
+                                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                                <span>Hentikan</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!roadmapManualCode.trim()}
+                                onClick={() => void handleRunSubmittedCode(roadmapManualCode)}
+                                className="inline-flex items-center gap-1.5 rounded-md bg-[#0284C7] px-3 py-1 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                                <span>Jalankan</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
                         <textarea
                           rows={6}
                           value={roadmapManualCode}
@@ -4617,6 +4655,93 @@ export default function AdminDashboard({
                           className="w-full rounded-lg border border-slate-300 bg-[#0F172A] p-3 font-mono text-xs text-slate-100 focus:border-violet-500 focus:outline-none"
                         />
                       </div>
+
+                      {/* Live Teacher Execution Output for Roadmap Code */}
+                      {(testRunStatus !== 'idle' ||
+                        testRunSegments.length > 0 ||
+                        testRunUiPreview !== null) && (
+                        <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0B1120] shadow-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#11192C] px-3.5 py-2">
+                            <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
+                              <Terminal className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                              <span>Hasil Uji Jalankan Kode</span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  testRunStatus === 'success'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : testRunStatus === 'error'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : testRunStatus === 'waiting_input'
+                                        ? 'bg-amber-500/20 text-amber-300'
+                                        : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {testRunStatus === 'success'
+                                  ? 'Sukses'
+                                  : testRunStatus === 'error'
+                                    ? 'Error'
+                                    : testRunStatus === 'waiting_input'
+                                      ? 'Menunggu Input'
+                                      : 'Menjalankan...'}
+                              </span>
+                            </div>
+                            {testRunElapsedMs > 0 && (
+                              <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                                {testRunElapsedMs} ms
+                              </span>
+                            )}
+                          </div>
+                          <div className="max-h-52 overflow-auto p-3.5 font-mono text-xs leading-relaxed text-slate-100">
+                            {testRunStatus === 'running' &&
+                              testRunSegments.length === 0 &&
+                              !testRunUiPreview && (
+                                <p className="text-sky-300">
+                                  {testRunStatusDetail || 'Menjalankan kode Python...'}
+                                </p>
+                              )}
+                            {testRunSegments.map((seg) => (
+                              <span
+                                key={seg.id}
+                                className={`whitespace-pre-wrap break-words ${
+                                  seg.kind === 'stderr'
+                                    ? 'text-rose-400'
+                                    : seg.kind === 'info'
+                                      ? 'text-slate-400'
+                                      : 'text-slate-100'
+                                }`}
+                              >
+                                {seg.text}
+                              </span>
+                            ))}
+                            {testRunStatus === 'waiting_input' && testRunPrompt !== null && (
+                              <form
+                                onSubmit={handleSubmitTestInput}
+                                className="mt-2 flex flex-wrap items-center gap-2"
+                              >
+                                {testRunPrompt && (
+                                  <span className="whitespace-pre-wrap text-amber-300">
+                                    {testRunPrompt}
+                                  </span>
+                                )}
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={testRunInputVal}
+                                  onChange={(e) => setTestRunInputVal(e.target.value)}
+                                  placeholder="Ketik input lalu Enter..."
+                                  className="min-w-[160px] flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  className="rounded bg-sky-600 px-2.5 py-1 font-sans text-[11px] font-semibold text-white hover:bg-sky-700"
+                                >
+                                  Kirim
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {savedSub?.output && (
                         <div className="rounded-lg border border-slate-200 bg-white p-2.5">
@@ -6237,7 +6362,7 @@ export default function AdminDashboard({
                       ) : (
                         <button
                           type="button"
-                          onClick={handleRunSubmittedCode}
+                          onClick={() => void handleRunSubmittedCode()}
                           className="inline-flex items-center gap-1.5 rounded-md bg-[#0284C7] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0369A1]"
                         >
                           <Play className="h-3 w-3 fill-current" />
