@@ -904,6 +904,7 @@ export function bulkUpsertStudents(
 export function saveStudentExamProgress(params: {
   nis: string;
   paketUjian?: string;
+  paketUjianId?: string;
   bahasa?: Language;
   kodeTerakhir?: string;
   sisaWaktuDetik?: number;
@@ -917,19 +918,41 @@ export function saveStudentExamProgress(params: {
   if (existing.status === 'Selesai' || existing.status === 'Dihentikan (Pelanggaran)') {
     return existing;
   }
+  const samePackage =
+    (params.paketUjianId && existing.paketUjianId && params.paketUjianId === existing.paketUjianId) ||
+    (!existing.paketUjian && !existing.paketUjianId) ||
+    (params.paketUjian &&
+      existing.paketUjian &&
+      params.paketUjian.trim().toLowerCase() === existing.paketUjian.trim().toLowerCase());
+
+  let nextRemaining: number | undefined;
+  if (
+    typeof params.sisaWaktuDetik === 'number' &&
+    Number.isFinite(params.sisaWaktuDetik) &&
+    params.sisaWaktuDetik >= 0
+  ) {
+    const incoming = Math.max(1, Math.round(params.sisaWaktuDetik));
+    if (
+      samePackage &&
+      typeof existing.sisaWaktuDetik === 'number' &&
+      existing.sisaWaktuDetik > 0
+    ) {
+      nextRemaining = Math.min(existing.sisaWaktuDetik, incoming);
+    } else {
+      nextRemaining = incoming;
+    }
+  }
+
   const updated: StudentRecord = {
     ...existing,
     status: 'Sedang Ujian',
     ...(params.bahasa ? { bahasa: params.bahasa } : {}),
     ...(params.paketUjian ? { paketUjian: params.paketUjian.slice(0, 120) } : {}),
+    ...(params.paketUjianId ? { paketUjianId: params.paketUjianId.slice(0, 120) } : {}),
     ...(typeof params.kodeTerakhir === 'string'
       ? { kodeTerakhir: params.kodeTerakhir.slice(0, 12000) }
       : {}),
-    ...(typeof params.sisaWaktuDetik === 'number' &&
-    Number.isFinite(params.sisaWaktuDetik) &&
-    params.sisaWaktuDetik >= 0
-      ? { sisaWaktuDetik: Math.max(1, Math.round(params.sisaWaktuDetik)) }
-      : {}),
+    ...(nextRemaining !== undefined ? { sisaWaktuDetik: nextRemaining } : {}),
   };
   store.students[idx] = updated;
   persistStore(store);
@@ -946,6 +969,7 @@ export function updateStudentExamResult(params: {
   pelanggaran: number;
   status: ExamStatus;
   paketUjian: string;
+  paketUjianId?: string;
   kodeTerakhir: string;
   sisaWaktuDetik?: number | null;
 }): StudentRecord {
@@ -956,16 +980,50 @@ export function updateStudentExamResult(params: {
   const now = new Date().toISOString();
 
   if (idx >= 0) {
+    const existing = store.students[idx];
+    const samePackage =
+      (params.paketUjianId && existing.paketUjianId && params.paketUjianId === existing.paketUjianId) ||
+      (!existing.paketUjian && !existing.paketUjianId) ||
+      (existing.paketUjian &&
+        params.paketUjian.trim().toLowerCase() === existing.paketUjian.trim().toLowerCase());
+
+    const incomingCode = params.kodeTerakhir.slice(0, 12000);
+    const preservedCode =
+      params.status === 'Dihentikan (Pelanggaran)' &&
+      !incomingCode.trim() &&
+      samePackage &&
+      typeof existing.kodeTerakhir === 'string' &&
+      existing.kodeTerakhir.trim()
+        ? existing.kodeTerakhir
+        : incomingCode;
+
+    let resolvedRemaining: number | null | undefined = params.sisaWaktuDetik;
+    if (params.status === 'Dihentikan (Pelanggaran)') {
+      const existingRem =
+        samePackage && typeof existing.sisaWaktuDetik === 'number' && existing.sisaWaktuDetik > 0
+          ? existing.sisaWaktuDetik
+          : null;
+      if (typeof params.sisaWaktuDetik === 'number' && params.sisaWaktuDetik > 0) {
+        resolvedRemaining =
+          existingRem !== null
+            ? Math.min(existingRem, Math.max(1, Math.round(params.sisaWaktuDetik)))
+            : Math.max(1, Math.round(params.sisaWaktuDetik));
+      } else if (existingRem !== null) {
+        resolvedRemaining = existingRem;
+      }
+    }
+
     const updated: StudentRecord = {
-      ...store.students[idx],
+      ...existing,
       bahasa: params.bahasa,
       nilai: params.nilai,
       pelanggaran: params.pelanggaran,
       status: params.status,
       paketUjian: params.paketUjian,
+      ...(params.paketUjianId ? { paketUjianId: params.paketUjianId.slice(0, 120) } : {}),
       waktuSelesai: now,
-      kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
-      ...(params.sisaWaktuDetik !== undefined ? { sisaWaktuDetik: params.sisaWaktuDetik } : {}),
+      kodeTerakhir: preservedCode,
+      ...(resolvedRemaining !== undefined ? { sisaWaktuDetik: resolvedRemaining } : {}),
     };
     store.students[idx] = updated;
     persistStore(store);
@@ -982,6 +1040,7 @@ export function updateStudentExamResult(params: {
     pelanggaran: params.pelanggaran,
     status: params.status,
     paketUjian: params.paketUjian,
+    ...(params.paketUjianId ? { paketUjianId: params.paketUjianId.slice(0, 120) } : {}),
     waktuSelesai: now,
     kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
     ...(params.sisaWaktuDetik !== undefined ? { sisaWaktuDetik: params.sisaWaktuDetik } : {}),
@@ -1017,6 +1076,7 @@ export function resetAllStudentExamSessions(): number {
       pelanggaran: 0,
       status: 'Belum Ujian',
       paketUjian: undefined,
+      paketUjianId: undefined,
       waktuSelesai: undefined,
       kodeTerakhir: undefined,
       sisaWaktuDetik: null,

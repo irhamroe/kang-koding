@@ -25,6 +25,7 @@ export interface StudentRecord {
   pelanggaran: number;
   status: ExamStatus;
   paketUjian?: string;
+  paketUjianId?: string;
   waktuSelesai?: string;
   kodeTerakhir?: string;
   sisaWaktuDetik?: number | null;

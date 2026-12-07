@@ -99,6 +99,7 @@ export default function ExamSessionView({
     status: string;
     kodeTerakhir?: string;
     paketUjian?: string;
+    paketUjianId?: string;
     sisaWaktuDetik?: number | null;
   } | null>(
     authSession?.role === 'student' && authSession.nis
@@ -151,6 +152,7 @@ export default function ExamSessionView({
     fetch('/api/exam/verify-student', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
       body: JSON.stringify({ nis: authSession.nis }),
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -201,12 +203,18 @@ export default function ExamSessionView({
   const syncExamStateToServer = useCallback((preferBeacon = false) => {
     const part = participantRef.current;
     if (!part || terminatingRef.current) return;
+    const wallRemaining = Math.max(
+      1,
+      Math.ceil((part.startedAt + part.durationSeconds * 1000 - Date.now()) / 1000),
+    );
+    secondsLeftRef.current = wallRemaining;
     const payload = JSON.stringify({
       nis: part.nis,
+      paketId: part.paket.id,
       paketUjian: part.paket.title,
       language: part.bahasa,
       code: latestCodeRef.current,
-      remainingSeconds: Math.max(1, secondsLeftRef.current),
+      remainingSeconds: wallRemaining,
     });
     if (
       preferBeacon &&
@@ -224,6 +232,7 @@ export default function ExamSessionView({
     void fetch('/api/exam/sync-state', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
       body: payload,
       keepalive: true,
     }).catch(() => {
@@ -231,17 +240,26 @@ export default function ExamSessionView({
     });
   }, []);
 
-  // Sinkronkan kode & sisa waktu ke server setiap 10 detik dan saat halaman ditutup
+  // Sinkronkan kode & sisa waktu ke server saat mulai, setiap 5 detik, saat tab disembunyikan, dan saat halaman ditutup
   useEffect(() => {
     if (!participant || finishedReport) return;
+    participantRef.current = participant;
+    syncExamStateToServer(false);
     const interval = window.setInterval(() => {
       syncExamStateToServer(false);
-    }, 10_000);
+    }, 5_000);
     const handlePageHide = () => syncExamStateToServer(true);
+    const handleHiddenSync = () => {
+      if (document.hidden) {
+        syncExamStateToServer(true);
+      }
+    };
     window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', handleHiddenSync);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleHiddenSync);
       if (syncTimerRef.current !== null) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
@@ -370,10 +388,20 @@ export default function ExamSessionView({
       setViolationAlert(null);
       setIsSubmitting(true);
 
+      const computedRemainingSeconds = options.timedOut
+        ? 0
+        : Math.max(
+            1,
+            Math.ceil((part.startedAt + part.durationSeconds * 1000 - Date.now()) / 1000),
+          );
+      secondsLeftRef.current = computedRemainingSeconds;
+
       try {
         const resp = await fetch('/api/exam/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          keepalive: true,
           body: JSON.stringify({
             nis: part.nis,
             nama: part.nama,
@@ -384,7 +412,7 @@ export default function ExamSessionView({
             paketUjian: part.paket.title,
             terminated: options.terminated,
             timedOut: Boolean(options.timedOut),
-            remainingSeconds: secondsLeftRef.current,
+            remainingSeconds: computedRemainingSeconds,
             violationReason: options.reason,
             pelanggaran: options.violationCount,
             testCases: part.paket.testCases,
@@ -588,6 +616,7 @@ export default function ExamSessionView({
       const resp = await fetch('/api/exam/verify-student', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({ nis: nisInput }),
       });
       const data = await resp.json();
@@ -632,6 +661,7 @@ export default function ExamSessionView({
     let latestStatus = verifiedInfo?.status;
     let serverSavedCode = verifiedInfo?.kodeTerakhir ?? '';
     let serverSavedPaket = verifiedInfo?.paketUjian ?? '';
+    let serverSavedPaketId = verifiedInfo?.paketUjianId ?? '';
     let serverSavedRemaining: number | null =
       typeof verifiedInfo?.sisaWaktuDetik === 'number' ? verifiedInfo.sisaWaktuDetik : null;
 
@@ -647,6 +677,7 @@ export default function ExamSessionView({
         latestStatus = fresh.status;
         serverSavedCode = typeof fresh.kodeTerakhir === 'string' ? fresh.kodeTerakhir : '';
         serverSavedPaket = typeof fresh.paketUjian === 'string' ? fresh.paketUjian : '';
+        serverSavedPaketId = typeof fresh.paketUjianId === 'string' ? fresh.paketUjianId : '';
         serverSavedRemaining =
           typeof fresh.sisaWaktuDetik === 'number' && fresh.sisaWaktuDetik > 0
             ? fresh.sisaWaktuDetik
@@ -658,6 +689,7 @@ export default function ExamSessionView({
                 status: fresh.status,
                 kodeTerakhir: serverSavedCode,
                 paketUjian: serverSavedPaket,
+                paketUjianId: serverSavedPaketId,
                 sisaWaktuDetik: serverSavedRemaining,
               }
             : fresh,
@@ -688,8 +720,10 @@ export default function ExamSessionView({
 
     const fullDurationSeconds = selectedPaket.durationMinutes * 60;
     const serverMatchesPaket =
-      !serverSavedPaket ||
-      serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase();
+      (Boolean(serverSavedPaketId) && serverSavedPaketId === selectedPaket.id) ||
+      (!serverSavedPaketId && !serverSavedPaket) ||
+      (Boolean(serverSavedPaket) &&
+        serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase());
     const validServerRemaining =
       serverMatchesPaket &&
       serverSavedRemaining !== null &&
@@ -936,12 +970,38 @@ export default function ExamSessionView({
             </div>
           )}
 
+          {finishedReport.terminated && verifiedInfo?.status === 'Belum Ujian' && (
+            <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+              Kunci ujian Anda sudah dibuka oleh admin. Klik{' '}
+              <strong>Kembali ke Pendaftaran Ujian</strong> untuk melanjutkan ujian dengan sisa
+              waktu{' '}
+              {typeof verifiedInfo.sisaWaktuDetik === 'number' && verifiedInfo.sisaWaktuDetik > 0
+                ? formatTimer(verifiedInfo.sisaWaktuDetik)
+                : 'tersimpan'}{' '}
+              dan kode terakhir Anda.
+            </div>
+          )}
+
           <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               onClick={() => {
+                const targetNis = (finishedReport.participant.nis || nisInput || authSession?.nis || '').trim();
                 setFinishedReport(null);
-                setVerifiedInfo(null);
+                setVerifyError('');
+                if (targetNis) {
+                  void fetch('/api/exam/verify-student', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    cache: 'no-store',
+                    body: JSON.stringify({ nis: targetNis }),
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((fresh) => {
+                      if (fresh) setVerifiedInfo(fresh);
+                    })
+                    .catch(() => {});
+                }
               }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -1088,7 +1148,7 @@ export default function ExamSessionView({
               syncTimerRef.current = window.setTimeout(() => {
                 syncTimerRef.current = null;
                 syncExamStateToServer(false);
-              }, 2000);
+              }, 1500);
             }}
             onClipboardViolation={(action) => {
               recordViolation('Pelanggaran Clipboard', action);
@@ -1270,8 +1330,28 @@ export default function ExamSessionView({
 
             {verifiedInfo && (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-                <span className="font-semibold">Terverifikasi:</span> {verifiedInfo.nama} ·{' '}
-                {verifiedInfo.kelas} · Status: <strong>{verifiedInfo.status}</strong>
+                <div>
+                  <span className="font-semibold">Terverifikasi:</span> {verifiedInfo.nama} ·{' '}
+                  {verifiedInfo.kelas} · Status: <strong>{verifiedInfo.status}</strong>
+                </div>
+                {verifiedInfo.status !== 'Selesai' &&
+                  ((typeof verifiedInfo.sisaWaktuDetik === 'number' &&
+                    verifiedInfo.sisaWaktuDetik > 0) ||
+                    Boolean(verifiedInfo.kodeTerakhir?.trim())) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-blue-800">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        Sesi Dilanjutkan
+                        {typeof verifiedInfo.sisaWaktuDetik === 'number' &&
+                        verifiedInfo.sisaWaktuDetik > 0
+                          ? ` · Sisa waktu ${formatTimer(verifiedInfo.sisaWaktuDetik)}`
+                          : ''}
+                      </span>
+                      {verifiedInfo.kodeTerakhir?.trim() && (
+                        <span>· Kode terakhir tersimpan di server</span>
+                      )}
+                    </div>
+                  )}
               </div>
             )}
 

@@ -57,6 +57,7 @@ import {
   unmarkStudentModuleCompleted,
   resetStudentModules,
   resetAllStudentExamSessions,
+  saveStudentExamProgress,
   saveSubmissionAiGrade,
   setupInitialTeacherPasscode,
   subscribeStoreChanges,
@@ -610,6 +611,8 @@ export async function createApiApp(): Promise<express.Express> {
 
   // --- Student Exam Verification, Logging & Auto-Graded Submission ---
   app.post('/api/exam/verify-student', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     if (!nis) {
       res.status(400).json({ error: 'Nomor Induk Siswa (NIS) wajib diisi.' });
@@ -630,7 +633,46 @@ export async function createApiApp(): Promise<express.Express> {
       bahasa: found.bahasa,
       kodeTerakhir: found.kodeTerakhir ?? '',
       paketUjian: found.paketUjian ?? '',
+      paketUjianId: found.paketUjianId ?? '',
       sisaWaktuDetik: typeof found.sisaWaktuDetik === 'number' ? found.sisaWaktuDetik : null,
+    });
+  });
+
+  app.post('/api/exam/sync-state', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    if (!nis) {
+      res.status(400).json({ error: 'NIS wajib diisi.' });
+      return;
+    }
+    const paketId = typeof req.body?.paketId === 'string' ? req.body.paketId.trim() : undefined;
+    const serverPkg = paketId ? findExamPackageById(paketId) : undefined;
+    const paketUjian =
+      serverPkg?.title ||
+      (typeof req.body?.paketUjian === 'string' && req.body.paketUjian.trim()
+        ? req.body.paketUjian.trim()
+        : undefined);
+    const bahasa = isLanguage(req.body?.language) ? req.body.language : undefined;
+    const kodeTerakhir = typeof req.body?.code === 'string' ? req.body.code : undefined;
+    const rawRemaining = req.body?.remainingSeconds;
+    const sisaWaktuDetik =
+      typeof rawRemaining === 'number' && Number.isFinite(rawRemaining) && rawRemaining >= 0
+        ? Math.max(1, Math.round(rawRemaining))
+        : undefined;
+
+    const updated = saveStudentExamProgress({
+      nis,
+      paketUjian,
+      paketUjianId: serverPkg?.id || paketId,
+      bahasa,
+      kodeTerakhir,
+      sisaWaktuDetik,
+    });
+
+    res.json({
+      ok: Boolean(updated),
+      status: updated?.status ?? null,
+      sisaWaktuDetik: typeof updated?.sisaWaktuDetik === 'number' ? updated.sisaWaktuDetik : null,
     });
   });
 
@@ -647,6 +689,7 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   app.post('/api/exam/submit', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
     const kelas = typeof req.body?.kelas === 'string' ? req.body.kelas.trim() : 'Umum';
@@ -694,6 +737,7 @@ export async function createApiApp(): Promise<express.Express> {
         pelanggaran,
         status,
         paketUjian,
+        paketUjianId: serverPkg?.id || paketId || undefined,
         kodeTerakhir: code,
         sisaWaktuDetik: remainingSeconds,
       });
@@ -788,6 +832,7 @@ export async function createApiApp(): Promise<express.Express> {
       pelanggaran,
       status,
       paketUjian,
+      paketUjianId: serverPkg?.id || paketId || undefined,
       kodeTerakhir: code,
       sisaWaktuDetik: null,
     });
