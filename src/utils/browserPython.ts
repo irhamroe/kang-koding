@@ -129,6 +129,243 @@ function requiresPyodideRuntime(code: string): boolean {
   return false;
 }
 
+function countUnescapedQuotes(line: string, quote: '"' | "'"): number {
+  let count = 0;
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === quote) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function stripCommentsAndStrings(line: string): string {
+  let out = '';
+  let inQuote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inQuote) {
+      if (ch === '\\') {
+        escaped = true;
+      } else if (ch === inQuote) {
+        inQuote = null;
+      }
+      continue;
+    }
+    if (ch === '#') break;
+    if (ch === '"' || ch === "'") {
+      inQuote = ch;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function diagnoseSyntaxLine(lines: string[], lineNo: number): string {
+  const idx = lineNo - 1;
+  const currRaw = idx >= 0 && idx < lines.length ? lines[idx] : '';
+  const prevRaw = idx > 0 && idx - 1 < lines.length ? lines[idx - 1] : '';
+  const curr = currRaw.trim();
+  const prev = prevRaw.trim();
+
+  // Smart / curly quotes copied from Word/WhatsApp
+  if (/[“”‘’]/.test(currRaw) || /[“”‘’]/.test(prevRaw)) {
+    return 'Terdapat tanda kutip melengkung (“ ” ‘ ’). Ganti dengan tanda kutip lurus (" atau \').';
+  }
+
+  // Check previous line for unclosed brackets/parens or missing colon
+  if (prev && !prev.startsWith('#')) {
+    const prevClean = stripCommentsAndStrings(prev);
+    const openParens = (prevClean.match(/\(/g) ?? []).length - (prevClean.match(/\)/g) ?? []).length;
+    const openBrackets = (prevClean.match(/\[/g) ?? []).length - (prevClean.match(/\]/g) ?? []).length;
+    const openBraces = (prevClean.match(/\{/g) ?? []).length - (prevClean.match(/\}/g) ?? []).length;
+    if (openParens > 0) {
+      return `Tanda kurung buka "(" pada baris ${lineNo - 1} belum ditutup dengan ")".`;
+    }
+    if (openBrackets > 0) {
+      return `Tanda kurung siku "[" pada baris ${lineNo - 1} belum ditutup dengan "]".`;
+    }
+    if (openBraces > 0) {
+      return `Tanda kurung kurawal "{" pada baris ${lineNo - 1} belum ditutup dengan "}".`;
+    }
+    if (/^(if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(prevClean) && !prevClean.trimEnd().endsWith(':')) {
+      return `Baris ${lineNo - 1} kurang tanda titik dua ":" di akhir blok pernyataan.`;
+    }
+  }
+
+  if (curr) {
+    // Unclosed string quotes on current line
+    const noComment = currRaw.replace(/#.*$/, '');
+    if (!noComment.includes('"""') && !noComment.includes("'''")) {
+      const dbl = countUnescapedQuotes(noComment, '"');
+      const sgl = countUnescapedQuotes(noComment, "'");
+      if (dbl % 2 === 1 && sgl % 2 === 0) {
+        return 'Tanda kutip ganda (") pada baris ini belum ditutup.';
+      }
+      if (sgl % 2 === 1 && dbl % 2 === 0) {
+        return "Tanda kutip tunggal (') pada baris ini belum ditutup.";
+      }
+    }
+
+    const clean = stripCommentsAndStrings(curr);
+
+    // Unbalanced parens/brackets/braces on current line
+    const pDiff = (clean.match(/\(/g) ?? []).length - (clean.match(/\)/g) ?? []).length;
+    if (pDiff > 0) return 'Tanda kurung buka "(" pada baris ini belum ditutup dengan ")".';
+    if (pDiff < 0) return 'Terdapat tanda kurung tutup ")" berlebih pada baris ini.';
+
+    const bDiff = (clean.match(/\[/g) ?? []).length - (clean.match(/\]/g) ?? []).length;
+    if (bDiff > 0) return 'Tanda kurung siku "[" pada baris ini belum ditutup dengan "]".';
+    if (bDiff < 0) return 'Terdapat tanda kurung siku tutup "]" berlebih pada baris ini.';
+
+    const cDiff = (clean.match(/\{/g) ?? []).length - (clean.match(/\}/g) ?? []).length;
+    if (cDiff > 0) return 'Tanda kurung kurawal "{" pada baris ini belum ditutup dengan "}".';
+    if (cDiff < 0) return 'Terdapat tanda kurung kurawal tutup "}" berlebih pada baris ini.';
+
+    // Missing colon on block header
+    if (/^(if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(clean) && !clean.trimEnd().endsWith(':')) {
+      return 'Kurang tanda titik dua ":" di akhir pernyataan blok (if/elif/else/for/while/def).';
+    }
+
+    // `else` with a condition
+    if (/^else\s+[^:\s]/.test(clean)) {
+      return 'Kata kunci "else" tidak boleh diikuti kondisi; gunakan "elif <kondisi>:" atau "else:" saja.';
+    }
+
+    // Single `=` inside if/elif/while condition
+    if (/^(if|elif|while)\b[^=]*(?<![=!<>])=(?!=)/.test(clean)) {
+      return 'Menggunakan tanda "=" (penugasan) di dalam kondisi; gunakan "==" untuk membandingkan nilai.';
+    }
+
+    // Python 2 style print without parentheses
+    if (/^print\s+[^(=]/.test(clean)) {
+      return 'Di Python 3, fungsi print wajib memakai tanda kurung, contoh: print("Halo").';
+    }
+
+    // Variable name starting with digit or containing space before =
+    if (/^\d+[a-zA-Z_]\w*\s*=/.test(clean)) {
+      return 'Nama variabel tidak boleh diawali dengan angka.';
+    }
+    if (/^[a-zA-Z_]\w*\s+[a-zA-Z_]\w*\s*=/.test(clean) && !/^(for|in|not|and|or|return|import|from|global|nonlocal)\b/.test(clean)) {
+      return 'Nama variabel tidak boleh mengandung spasi; gunakan garis bawah (_) sebagai pemisah.';
+    }
+  }
+
+  return 'Penulisan sintaks Python pada baris ini (atau akhir baris sebelumnya) tidak sesuai aturan. Periksa tanda kurung (), titik dua :, tanda kutip, koma, atau spasi.';
+}
+
+export function explainPythonErrorCause(
+  rawMsg: string,
+  code: string,
+  lineNo?: number,
+): string {
+  const msg = rawMsg.trim();
+  const lines = code.split(/\r?\n/);
+
+  if (/^(SyntaxError|ParseError)\b/i.test(msg)) {
+    return diagnoseSyntaxLine(lines, lineNo ?? 1);
+  }
+  if (/^(IndentationError|TabError)\b/i.test(msg)) {
+    return 'Indentasi (spasi/tab di awal baris) tidak konsisten atau kurang menjorok ke dalam setelah tanda titik dua ":".';
+  }
+  const nameMatch = msg.match(/NameError:\s*name\s+['"]([^'"]+)['"]\s+is not defined/i);
+  if (nameMatch) {
+    return `Variabel atau fungsi "${nameMatch[1]}" belum didefinisikan (atau ada salah ketik / perbedaan huruf besar-kecil).`;
+  }
+  if (/^NameError\b/i.test(msg)) {
+    return 'Variabel atau fungsi yang dipanggil belum didefinisikan sebelumnya.';
+  }
+  if (/^ZeroDivisionError\b/i.test(msg)) {
+    return 'Terjadi pembagian dengan angka nol (0), yang tidak diperbolehkan dalam Python.';
+  }
+  if (/^ValueError\b/i.test(msg)) {
+    if (/int\(\)|float\(\)|literal|convert/i.test(msg)) {
+      return 'Gagal mengubah teks/input menjadi angka (int/float) karena nilai yang dimasukkan bukan angka yang valid.';
+    }
+    return 'Nilai yang diberikan ke fungsi atau konversi tidak sesuai dengan format yang diharapkan.';
+  }
+  if (/^TypeError\b/i.test(msg)) {
+    if (/not callable/i.test(msg)) {
+      return 'Mencoba memanggil variabel yang bukan fungsi menggunakan tanda kurung "()".';
+    }
+    if (/positional argument/i.test(msg)) {
+      return 'Jumlah argumen yang dikirim saat memanggil fungsi tidak sesuai dengan definisinya.';
+    }
+    if (/not subscriptable/i.test(msg)) {
+      return 'Mencoba mengakses indeks "[...]" pada tipe data yang bukan list/string/dict (misalnya angka).';
+    }
+    return 'Operasi melibatkan tipe data yang tidak cocok (misalnya menggabungkan teks str dengan angka int/float tanpa konversi str() atau int()).';
+  }
+  if (/^IndexError\b/i.test(msg)) {
+    return 'Nomor indeks yang diakses melebihi jumlah elemen pada list atau string.';
+  }
+  if (/^KeyError\b/i.test(msg)) {
+    return 'Kunci (key) yang dicari tidak ditemukan di dalam dictionary.';
+  }
+  if (/^AttributeError\b/i.test(msg)) {
+    return 'Objek tidak memiliki method/atribut yang dipanggil (periksa ejaan nama method atau tipe datanya).';
+  }
+  if (/^(ImportError|ModuleNotFoundError)\b/i.test(msg)) {
+    return 'Modul/library yang di-import tidak ditemukan atau belum didukung di lingkungan ini.';
+  }
+  if (/^EOFError\b/i.test(msg)) {
+    return 'Program meminta input() tetapi tidak ada lagi data masukan yang tersedia.';
+  }
+  if (/^RecursionError\b/i.test(msg)) {
+    return 'Fungsi memanggil dirinya sendiri terus-menerus tanpa berhenti (periksa kondisi berhenti rekursi).';
+  }
+  if (/^UnboundLocalError\b/i.test(msg)) {
+    return 'Variabel lokal dipakai sebelum diberi nilai awal di dalam fungsi.';
+  }
+  return '';
+}
+
+function formatPythonErrorMessage(
+  rawMsg: string,
+  code: string,
+  traceback?: Array<{ lineno?: number; colno?: number }>,
+): string {
+  const tb = Array.isArray(traceback) && traceback.length > 0 ? traceback[traceback.length - 1] : undefined;
+  const lineMatch = rawMsg.match(/\bon line (\d+)\b/i) ?? rawMsg.match(/\bline (\d+)\b/i);
+  const lineNo = tb?.lineno && tb.lineno > 0 ? tb.lineno : lineMatch ? Number(lineMatch[1]) : undefined;
+  const colNo = typeof tb?.colno === 'number' && tb.colno >= 0 ? tb.colno : undefined;
+
+  const parts: string[] = [rawMsg.trim()];
+  const lines = code.split(/\r?\n/);
+
+  if (lineNo && lineNo >= 1 && lineNo <= lines.length) {
+    const lineText = lines[lineNo - 1];
+    parts.push(`  Baris ${lineNo}: ${lineText}`);
+    if (colNo !== undefined && colNo <= lineText.length) {
+      const prefixLen = `  Baris ${lineNo}: `.length;
+      parts.push(`${' '.repeat(prefixLen + colNo)}^`);
+    }
+  }
+
+  const cause = explainPythonErrorCause(rawMsg, code, lineNo);
+  if (cause) {
+    parts.push(`Penyebab: ${cause}`);
+  }
+
+  return `${parts.join('\n')}\n`;
+}
+
 function startPyodideInteractive(
   code: string,
   callbacks: InteractiveCallbacks,
@@ -326,13 +563,14 @@ export function startBrowserPythonInteractive(
         executionTimeMs: Date.now() - startedAt,
       });
     } catch (err) {
+      const skErr = err as SkErrorLike;
       const rawMsg =
-        err && typeof (err as SkErrorLike).toString === 'function'
-          ? (err as SkErrorLike).toString()
+        err && typeof skErr.toString === 'function'
+          ? skErr.toString()
           : String(err);
       const isStopped = cancelled || rawMsg.includes('__KK_STOPPED__');
       if (!isStopped) {
-        callbacks.onStderr(`${rawMsg}\n`);
+        callbacks.onStderr(formatPythonErrorMessage(rawMsg, code, skErr?.traceback));
       }
       callbacks.onDone({
         success: false,
@@ -381,12 +619,15 @@ export async function analyzeBrowserPython(code: string): Promise<AnalysisResult
       valid = false;
       const skErr = err as SkErrorLike;
       const tb = Array.isArray(skErr.traceback) ? skErr.traceback[0] : undefined;
+      const lineNo = tb?.lineno && tb.lineno > 0 ? tb.lineno : 1;
+      const errMsg = typeof skErr.toString === 'function' ? skErr.toString() : String(err);
+      const cause = explainPythonErrorCause(errMsg, code, lineNo);
       diagnostics.push({
-        line: tb?.lineno && tb.lineno > 0 ? tb.lineno : 1,
+        line: lineNo,
         column: tb?.colno !== undefined ? tb.colno + 1 : 1,
         severity: 'error',
-        message: typeof skErr.toString === 'function' ? skErr.toString() : String(err),
-        hint: 'Periksa sintaks Python pada baris yang ditandai.',
+        message: errMsg,
+        hint: cause || 'Periksa sintaks Python pada baris yang ditandai.',
       });
     }
   }
