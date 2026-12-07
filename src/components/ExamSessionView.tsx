@@ -19,7 +19,7 @@ import type {
   Language,
 } from '../types';
 import { usePresenceHeartbeat } from '../utils/presence';
-import { triggerCrossTabSyncNotice } from '../utils/realtimeSync';
+import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import PythonCompilerView from './PythonCompilerView';
 
 function formatTimer(totalSeconds: number): string {
@@ -27,14 +27,6 @@ function formatTimer(totalSeconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-function examDraftKey(nis: string, paketId: string): string {
-  return `kk_exam_draft_${nis.trim().toLowerCase()}_${paketId.trim().toLowerCase()}`;
-}
-
-function examTimerKey(nis: string, paketId: string): string {
-  return `kk_exam_timer_${nis.trim().toLowerCase()}_${paketId.trim().toLowerCase()}`;
 }
 
 interface ExamSessionViewProps {
@@ -204,6 +196,83 @@ export default function ExamSessionView({
   const violationsRef = useRef<number>(0);
   const secondsLeftRef = useRef<number>(0);
   const lastViolationAtRef = useRef<number>(0);
+  const syncTimerRef = useRef<number | null>(null);
+
+  const syncExamStateToServer = useCallback((preferBeacon = false) => {
+    const part = participantRef.current;
+    if (!part || terminatingRef.current) return;
+    const payload = JSON.stringify({
+      nis: part.nis,
+      paketUjian: part.paket.title,
+      language: part.bahasa,
+      code: latestCodeRef.current,
+      remainingSeconds: Math.max(1, secondsLeftRef.current),
+    });
+    if (
+      preferBeacon &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.sendBeacon === 'function'
+    ) {
+      try {
+        if (navigator.sendBeacon('/api/exam/sync-state', new Blob([payload], { type: 'application/json' }))) {
+          return;
+        }
+      } catch {
+        // Fallback ke fetch keepalive
+      }
+    }
+    void fetch('/api/exam/sync-state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {
+      // Abaikan kegagalan jaringan sementara
+    });
+  }, []);
+
+  // Sinkronkan kode & sisa waktu ke server setiap 10 detik dan saat halaman ditutup
+  useEffect(() => {
+    if (!participant || finishedReport) return;
+    const interval = window.setInterval(() => {
+      syncExamStateToServer(false);
+    }, 10_000);
+    const handlePageHide = () => syncExamStateToServer(true);
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', handlePageHide);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [participant, finishedReport, syncExamStateToServer]);
+
+  // Sinkronkan status kunci secara real-time saat berada di lobi atau layar terkunci
+  useRealtimeSync(
+    ['students'],
+    () => {
+      const nisToCheck = (verifiedInfo?.nis || nisInput || authSession?.nis || '').trim();
+      if (!nisToCheck || participant) return;
+      void fetch('/api/exam/verify-student', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ nis: nisToCheck }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fresh) => {
+          if (!fresh) return;
+          setVerifiedInfo(fresh);
+          if (fresh.status !== 'Dihentikan (Pelanggaran)') {
+            setVerifyError('');
+          }
+        })
+        .catch(() => {});
+    },
+    !participant,
+  );
 
   useEffect(() => {
     violationsRef.current = violations;
@@ -349,23 +418,6 @@ export default function ExamSessionView({
           aiGrade: showResultDirectly ? (data.aiGrade ?? null) : null,
           participant: part,
         });
-        if (!options.terminated) {
-          try {
-            window.localStorage.removeItem(examDraftKey(part.nis, part.paket.id));
-            window.localStorage.removeItem(examTimerKey(part.nis, part.paket.id));
-          } catch {
-            // Ignore storage cleanup error
-          }
-        } else {
-          try {
-            window.localStorage.setItem(
-              examTimerKey(part.nis, part.paket.id),
-              String(Math.max(1, secondsLeftRef.current)),
-            );
-          } catch {
-            // Ignore storage write error
-          }
-        }
         setParticipant(null);
         triggerCrossTabSyncNotice();
       } catch {
@@ -513,16 +565,6 @@ export default function ExamSessionView({
       const remaining = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
       secondsLeftRef.current = remaining;
       setSecondsLeft(remaining);
-      if (remaining > 0) {
-        try {
-          window.localStorage.setItem(
-            examTimerKey(participant.nis, participant.paket.id),
-            String(remaining),
-          );
-        } catch {
-          // Ignore storage quota error
-        }
-      }
       if (remaining <= 0) {
         void finalizeExam({
           terminated: false,
@@ -597,6 +639,7 @@ export default function ExamSessionView({
       const resp = await fetch('/api/exam/verify-student', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({ nis: finalNis }),
       });
       if (resp.ok) {
@@ -644,19 +687,6 @@ export default function ExamSessionView({
     }
 
     const fullDurationSeconds = selectedPaket.durationMinutes * 60;
-    let localSavedRemaining: number | null = null;
-    try {
-      const rawTimer = window.localStorage.getItem(examTimerKey(finalNis, selectedPaket.id));
-      if (rawTimer) {
-        const parsed = Number(rawTimer);
-        if (Number.isFinite(parsed) && parsed > 0 && parsed <= fullDurationSeconds) {
-          localSavedRemaining = Math.round(parsed);
-        }
-      }
-    } catch {
-      localSavedRemaining = null;
-    }
-
     const serverMatchesPaket =
       !serverSavedPaket ||
       serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase();
@@ -668,10 +698,7 @@ export default function ExamSessionView({
         ? Math.round(serverSavedRemaining)
         : null;
 
-    const resumedDurationSeconds =
-      validServerRemaining !== null && localSavedRemaining !== null
-        ? Math.min(validServerRemaining, localSavedRemaining)
-        : (validServerRemaining ?? localSavedRemaining ?? fullDurationSeconds);
+    const resumedDurationSeconds = validServerRemaining ?? fullDurationSeconds;
 
     const active: ActiveExamParticipant = {
       nis: finalNis,
@@ -685,23 +712,12 @@ export default function ExamSessionView({
 
     const starterCode =
       selectedPaket.starterCode[selectedLanguage] ?? selectedPaket.starterCode.python ?? '';
-    let localDraft = '';
-    try {
-      localDraft = window.localStorage.getItem(examDraftKey(finalNis, selectedPaket.id)) || '';
-    } catch {
-      localDraft = '';
-    }
     const serverCodeMatchesPaket =
-      Boolean(serverSavedCode.trim()) &&
-      (!serverSavedPaket ||
-        serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase());
-    const restoredCode = localDraft.trim()
-      ? localDraft
-      : serverCodeMatchesPaket
-        ? serverSavedCode
-        : starterCode;
+      Boolean(serverSavedCode.trim()) && serverMatchesPaket;
+    const restoredCode = serverCodeMatchesPaket ? serverSavedCode : starterCode;
 
     latestCodeRef.current = restoredCode;
+    secondsLeftRef.current = resumedDurationSeconds;
     setSessionInitialCode(restoredCode);
     terminatingRef.current = false;
     violationsRef.current = 0;
@@ -1066,11 +1082,13 @@ export default function ExamSessionView({
             allowVisualize={allowDebugInExam}
             onCodeChange={(c) => {
               latestCodeRef.current = c;
-              try {
-                window.localStorage.setItem(examDraftKey(participant.nis, participant.paket.id), c);
-              } catch {
-                // Ignore storage quota errors
+              if (syncTimerRef.current !== null) {
+                window.clearTimeout(syncTimerRef.current);
               }
+              syncTimerRef.current = window.setTimeout(() => {
+                syncTimerRef.current = null;
+                syncExamStateToServer(false);
+              }, 2000);
             }}
             onClipboardViolation={(action) => {
               recordViolation('Pelanggaran Clipboard', action);

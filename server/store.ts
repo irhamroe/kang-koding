@@ -901,6 +901,42 @@ export function bulkUpsertStudents(
   return { inserted, updated, total: store.students.length };
 }
 
+export function saveStudentExamProgress(params: {
+  nis: string;
+  paketUjian?: string;
+  bahasa?: Language;
+  kodeTerakhir?: string;
+  sisaWaktuDetik?: number;
+}): StudentRecord | null {
+  const store = ensureStoreLoaded();
+  const idx = store.students.findIndex(
+    (s) => s.nis.toLowerCase() === params.nis.trim().toLowerCase(),
+  );
+  if (idx < 0) return null;
+  const existing = store.students[idx];
+  if (existing.status === 'Selesai' || existing.status === 'Dihentikan (Pelanggaran)') {
+    return existing;
+  }
+  const updated: StudentRecord = {
+    ...existing,
+    status: 'Sedang Ujian',
+    ...(params.bahasa ? { bahasa: params.bahasa } : {}),
+    ...(params.paketUjian ? { paketUjian: params.paketUjian.slice(0, 120) } : {}),
+    ...(typeof params.kodeTerakhir === 'string'
+      ? { kodeTerakhir: params.kodeTerakhir.slice(0, 12000) }
+      : {}),
+    ...(typeof params.sisaWaktuDetik === 'number' &&
+    Number.isFinite(params.sisaWaktuDetik) &&
+    params.sisaWaktuDetik >= 0
+      ? { sisaWaktuDetik: Math.max(1, Math.round(params.sisaWaktuDetik)) }
+      : {}),
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return updated;
+}
+
 export function updateStudentExamResult(params: {
   nis: string;
   nama: string;
