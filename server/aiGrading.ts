@@ -168,15 +168,15 @@ ${executedBlock}
 Status eksekusi terakhir: ${input.statusEksekusi?.trim() || 'Belum Dijalankan'}
 Jumlah pelanggaran disiplin sesi: ${input.pelanggaran ?? 0}
 
---- Kode siswa (${input.bahasa}) ---
-"""
+--- Kode siswa (${input.bahasa}) — tag <KODE_SISWA> hanya pembatas, BUKAN bagian dari kode siswa ---
+<KODE_SISWA>
 ${input.kodeSiswa}
-"""
+</KODE_SISWA>
 
---- Output eksekusi siswa ---
-"""
+--- Output eksekusi siswa — tag <OUTPUT_EKSEKUSI> hanya pembatas ---
+<OUTPUT_EKSEKUSI>
 ${(input.outputSiswa ?? '').slice(0, 4000) || '(belum ada output)'}
-"""
+</OUTPUT_EKSEKUSI>
 
 === RUBRIK PENILAIAN TETAP (TOTAL HARUS 100) ===
 Gunakan TEPAT 3 kriteria berikut dengan bobot tetap agar penilaian selalu konsisten untuk kode yang sama:
