@@ -18,8 +18,8 @@ export interface PresencePayload {
   isFullscreen?: boolean;
 }
 
-const HEARTBEAT_INTERVAL_MS = 18_000;
-const CHANGE_DEBOUNCE_MS = 250;
+const HEARTBEAT_INTERVAL_MS = 35_000;
+const CHANGE_DEBOUNCE_MS = 800;
 
 function postJson(url: string, body: unknown, preferBeacon = false): void {
   const json = JSON.stringify(body);

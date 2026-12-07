@@ -513,6 +513,44 @@ export function syncStudentToFirestore(student: StudentRecord): void {
   );
 }
 
+export async function readSingleStudentFromFirebase(nis: string): Promise<StudentRecord | null> {
+  const key = toSafeDocId(nis);
+  if (rtdbConfig) {
+    try {
+      const data = await rtdbRequest<StudentRecord | null>(rtdbConfig, 'GET', `students/${key}`);
+      return data && typeof data === 'object' ? data : null;
+    } catch {
+      return null;
+    }
+  }
+  if (firestoreDb) {
+    try {
+      const snap = await firestoreDb.collection(COLLECTIONS.students).doc(key).get();
+      return snap.exists ? (snap.data() as StudentRecord) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function patchStudentFieldsInFirebase(
+  nis: string,
+  patch: Partial<StudentRecord>,
+): void {
+  const key = toSafeDocId(nis);
+  const cleanPatch = stripUndefined(patch);
+  runSync(
+    `studentPatch:${nis}`,
+    async (cfg) => {
+      await rtdbRequest(cfg, 'PATCH', `students/${key}`, cleanPatch);
+    },
+    async (firestore) => {
+      await firestore.collection(COLLECTIONS.students).doc(key).set(cleanPatch, { merge: true });
+    },
+  );
+}
+
 export function syncStudentsBatchToFirestore(students: StudentRecord[]): void {
   if (students.length === 0) return;
   runSync(

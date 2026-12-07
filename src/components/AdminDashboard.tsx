@@ -511,12 +511,12 @@ export default function AdminDashboard({
     }
     const isLiveSection = section === 'live' || section === 'exam-monitor';
     void loadLivePresence(!isLiveSection);
-    const intervalMs = isLiveSection ? 6_000 : 20_000;
+    if (!isLiveSection) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadLivePresence(true);
       }
-    }, intervalMs);
+    }, 10_000);
     return () => window.clearInterval(timer);
   }, [token, section, loadLivePresence]);
 

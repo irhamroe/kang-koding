@@ -137,7 +137,7 @@ function openSseStream() {
           es.close();
           if (eventSource === es) eventSource = null;
           emitStatus({ connected: true, mode: 'poll' });
-          startPolling(2500);
+          startPolling(15_000);
         }
       } catch {
         // Ignore malformed mode payload
@@ -149,7 +149,7 @@ function openSseStream() {
     };
   } catch {
     emitStatus({ mode: 'poll' });
-    startPolling(2500);
+    startPolling(15_000);
   }
 }
 
@@ -183,7 +183,7 @@ async function startRealtimeManager() {
 
   if (initial?.realtimeMode === 'poll' || typeof EventSource === 'undefined') {
     emitStatus({ mode: 'poll' });
-    startPolling(2500);
+    startPolling(15_000);
   } else {
     openSseStream();
     // Lightweight background safety check in case mobile Wi-Fi suspends SSE silently

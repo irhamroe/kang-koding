@@ -240,14 +240,14 @@ export default function ExamSessionView({
     });
   }, []);
 
-  // Sinkronkan kode & sisa waktu ke server saat mulai, setiap 5 detik, saat tab disembunyikan, dan saat halaman ditutup
+  // Sinkronkan kode & sisa waktu ke server saat mulai, setiap 25 detik, saat tab disembunyikan, dan saat halaman ditutup
   useEffect(() => {
     if (!participant || finishedReport) return;
     participantRef.current = participant;
     syncExamStateToServer(false);
     const interval = window.setInterval(() => {
       syncExamStateToServer(false);
-    }, 5_000);
+    }, 25_000);
     const handlePageHide = () => syncExamStateToServer(true);
     const handleHiddenSync = () => {
       if (document.hidden) {
@@ -1148,7 +1148,7 @@ export default function ExamSessionView({
               syncTimerRef.current = window.setTimeout(() => {
                 syncTimerRef.current = null;
                 syncExamStateToServer(false);
-              }, 1500);
+              }, 4500);
             }}
             onClipboardViolation={(action) => {
               recordViolation('Pelanggaran Clipboard', action);

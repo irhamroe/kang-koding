@@ -57,7 +57,7 @@ import {
   unmarkStudentModuleCompleted,
   resetStudentModules,
   resetAllStudentExamSessions,
-  saveStudentExamProgress,
+  saveStudentExamProgressFast,
   saveSubmissionAiGrade,
   setupInitialTeacherPasscode,
   subscribeStoreChanges,
@@ -189,13 +189,21 @@ export async function createApiApp(): Promise<express.Express> {
   // In serverless environments (Vercel), sync latest DB state & flush writes before response ends
   if (process.env.VERCEL) {
     app.use(async (req, res, next) => {
-      if (
+      const needsStore =
         req.path.startsWith('/api/') &&
         !req.path.startsWith('/api/compile/') &&
         !req.path.startsWith('/api/presence/') &&
-        req.path !== '/api/sync/stream'
-      ) {
-        await initStore(true);
+        req.path !== '/api/exam/sync-state' &&
+        req.path !== '/api/sync/stream';
+      if (needsStore) {
+        // Request baca (GET) memakai cache hangat hingga 8 detik agar tidak mengunduh seluruh DB di setiap polling;
+        // Request tulis & verifikasi ujian tetap memuat data terbaru langsung dari Firebase.
+        const isReadOnlyGet = req.method === 'GET';
+        if (isReadOnlyGet) {
+          await initStore(false, 8_000);
+        } else {
+          await initStore(true);
+        }
       }
       const origJson = res.json.bind(res);
       res.json = ((body?: unknown) => {
@@ -638,7 +646,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
-  app.post('/api/exam/sync-state', (req, res) => {
+  app.post('/api/exam/sync-state', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     if (!nis) {
@@ -660,7 +668,7 @@ export async function createApiApp(): Promise<express.Express> {
         ? Math.max(1, Math.round(rawRemaining))
         : undefined;
 
-    const updated = saveStudentExamProgress({
+    const updated = await saveStudentExamProgressFast({
       nis,
       paketUjian,
       paketUjianId: serverPkg?.id || paketId,

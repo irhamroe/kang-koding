@@ -18,6 +18,8 @@ import {
   getDeterministicSecretSeed,
   getFirebaseStatus,
   initializeFirebaseStore,
+  patchStudentFieldsInFirebase,
+  readSingleStudentFromFirebase,
   syncExamPackageToFirestore,
   syncExamSettingsToFirestore,
   syncLearningModuleToFirestore,
@@ -394,15 +396,25 @@ let activeInitPromise: Promise<{
   databaseUrl?: string;
   error?: string;
 }> | null = null;
+let lastFirebaseSyncAt = 0;
 
-export async function initStore(forceRefresh = false): Promise<{
+export async function initStore(
+  forceRefresh = false,
+  maxAgeMs = 0,
+): Promise<{
   mode: 'realtime-database' | 'firestore' | 'local-json';
   projectId?: string;
   databaseUrl?: string;
   error?: string;
 }> {
-  if (!forceRefresh && cache && getFirebaseStatus().mode !== 'local-json') {
-    return getFirebaseStatus();
+  const isRemote = getFirebaseStatus().mode !== 'local-json';
+  if (cache && isRemote) {
+    if (!forceRefresh && maxAgeMs <= 0) {
+      return getFirebaseStatus();
+    }
+    if (maxAgeMs > 0 && Date.now() - lastFirebaseSyncAt < maxAgeMs) {
+      return getFirebaseStatus();
+    }
   }
   if (activeInitPromise) {
     return activeInitPromise;
@@ -414,6 +426,7 @@ export async function initStore(forceRefresh = false): Promise<{
     if (firebaseData) {
       firebaseData.learningModules = upgradeLegacyModulesIfNeeded(firebaseData.learningModules);
       cache = firebaseData;
+      lastFirebaseSyncAt = Date.now();
     }
     return getFirebaseStatus();
   })().finally(() => {
@@ -957,6 +970,74 @@ export function saveStudentExamProgress(params: {
   store.students[idx] = updated;
   persistStore(store);
   syncStudentToFirestore(updated);
+  return updated;
+}
+
+export async function saveStudentExamProgressFast(params: {
+  nis: string;
+  paketUjian?: string;
+  paketUjianId?: string;
+  bahasa?: Language;
+  kodeTerakhir?: string;
+  sisaWaktuDetik?: number;
+}): Promise<StudentRecord | null> {
+  if (!process.env.VERCEL || getFirebaseStatus().mode === 'local-json') {
+    return saveStudentExamProgress(params);
+  }
+  const existing = await readSingleStudentFromFirebase(params.nis);
+  if (!existing) {
+    return saveStudentExamProgress(params);
+  }
+  if (existing.status === 'Selesai' || existing.status === 'Dihentikan (Pelanggaran)') {
+    return existing;
+  }
+  const samePackage =
+    (params.paketUjianId && existing.paketUjianId && params.paketUjianId === existing.paketUjianId) ||
+    (!existing.paketUjian && !existing.paketUjianId) ||
+    (params.paketUjian &&
+      existing.paketUjian &&
+      params.paketUjian.trim().toLowerCase() === existing.paketUjian.trim().toLowerCase());
+
+  let nextRemaining: number | undefined;
+  if (
+    typeof params.sisaWaktuDetik === 'number' &&
+    Number.isFinite(params.sisaWaktuDetik) &&
+    params.sisaWaktuDetik >= 0
+  ) {
+    const incoming = Math.max(1, Math.round(params.sisaWaktuDetik));
+    if (
+      samePackage &&
+      typeof existing.sisaWaktuDetik === 'number' &&
+      existing.sisaWaktuDetik > 0
+    ) {
+      nextRemaining = Math.min(existing.sisaWaktuDetik, incoming);
+    } else {
+      nextRemaining = incoming;
+    }
+  }
+
+  const patch: Partial<StudentRecord> = {
+    status: 'Sedang Ujian',
+    ...(params.bahasa ? { bahasa: params.bahasa } : {}),
+    ...(params.paketUjian ? { paketUjian: params.paketUjian.slice(0, 120) } : {}),
+    ...(params.paketUjianId ? { paketUjianId: params.paketUjianId.slice(0, 120) } : {}),
+    ...(typeof params.kodeTerakhir === 'string'
+      ? { kodeTerakhir: params.kodeTerakhir.slice(0, 12000) }
+      : {}),
+    ...(nextRemaining !== undefined ? { sisaWaktuDetik: nextRemaining } : {}),
+  };
+
+  const updated: StudentRecord = { ...existing, ...patch };
+  patchStudentFieldsInFirebase(existing.nis, patch);
+
+  if (cache) {
+    const idx = cache.students.findIndex(
+      (s) => s.nis.toLowerCase() === existing.nis.toLowerCase(),
+    );
+    if (idx >= 0) {
+      cache.students[idx] = updated;
+    }
+  }
   return updated;
 }
 
