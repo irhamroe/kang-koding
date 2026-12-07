@@ -49,7 +49,7 @@ function readStoredAuthSession(): AuthSession | null {
         return parsed;
       }
     }
-    const studentRaw = window.localStorage.getItem(STUDENT_SESSION_STORAGE_KEY);
+    const studentRaw = window.sessionStorage.getItem(STUDENT_SESSION_STORAGE_KEY);
     if (studentRaw) {
       const parsed = JSON.parse(studentRaw) as AuthSession;
       if (parsed && parsed.role === 'student' && typeof parsed.nama === 'string' && parsed.nama) {
@@ -66,13 +66,13 @@ function writeStoredAuthSession(session: AuthSession | null): void {
   try {
     if (session && session.role === 'admin' && session.token) {
       window.sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(session));
-      window.localStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
     } else if (session && session.role === 'student' && session.nama) {
-      window.localStorage.setItem(STUDENT_SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.sessionStorage.setItem(STUDENT_SESSION_STORAGE_KEY, JSON.stringify(session));
       window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
     } else {
       window.sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-      window.localStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(STUDENT_SESSION_STORAGE_KEY);
     }
   } catch {
     // Ignore storage errors
@@ -80,7 +80,7 @@ function writeStoredAuthSession(session: AuthSession | null): void {
 }
 
 export default function App() {
-  // Persist both admin (sessionStorage) and student (localStorage) sessions across page refreshes
+  // Persist active tab login session in sessionStorage only (no localStorage)
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAuthSession());
   const [activeView, setActiveView] = useState<AppView>(() =>
     readStoredAuthSession()?.role === 'admin' ? 'admin' : 'learn',

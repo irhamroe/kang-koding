@@ -159,22 +159,9 @@ export default function StudentRoadmapView({
   initialModuleId,
 }: StudentRoadmapViewProps) {
   const studentNis = authSession.nis?.trim() || authSession.nama.trim();
-  const progressStorageKey = `kk_roadmap_done_${studentNis.toLowerCase()}`;
 
-  const [completedIds, setCompletedIds] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(progressStorageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((x): x is string => typeof x === 'string');
-        }
-      }
-    } catch {
-      // Ignore storage read failure
-    }
-    return [];
-  });
+  const [completedIds, setCompletedIds] = useState<string[]>([]);
+  const [serverModuleCodes, setServerModuleCodes] = useState<Record<string, string>>({});
 
   const [activeModuleId, setActiveModuleId] = useState<string | null>(initialModuleId ?? null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
@@ -206,7 +193,7 @@ export default function StudentRoadmapView({
   const segSeqRef = useRef<number>(1);
   const runStartRef = useRef<number>(0);
 
-  // Sync progress from server on mount & on real-time changes
+  // Sync progress & saved module code directly from server (online-only, no localStorage)
   const syncProgressFromServer = useCallback(async () => {
     if (!studentNis) return;
     try {
@@ -214,19 +201,27 @@ export default function StudentRoadmapView({
         cache: 'no-store',
       });
       if (!resp.ok) return;
-      const data = (await resp.json()) as { found?: boolean; completedModules?: string[] };
+      const data = (await resp.json()) as {
+        found?: boolean;
+        completedModules?: string[];
+        moduleSubmissions?: Record<string, { code?: string }>;
+      };
       if (!Array.isArray(data.completedModules)) return;
       if (data.found === false) return;
       setCompletedIds(data.completedModules);
-      try {
-        window.localStorage.setItem(progressStorageKey, JSON.stringify(data.completedModules));
-      } catch {
-        // Ignore storage write error
+      if (data.moduleSubmissions && typeof data.moduleSubmissions === 'object') {
+        const nextCodes: Record<string, string> = {};
+        for (const [modId, sub] of Object.entries(data.moduleSubmissions)) {
+          if (sub && typeof sub.code === 'string' && sub.code.trim()) {
+            nextCodes[modId] = sub.code;
+          }
+        }
+        setServerModuleCodes(nextCodes);
       }
     } catch {
-      // Keep local progress if offline
+      // Keep current online state if temporarily offline
     }
-  }, [progressStorageKey, studentNis]);
+  }, [studentNis]);
 
   useEffect(() => {
     void syncProgressFromServer();
@@ -359,29 +354,13 @@ export default function StudentRoadmapView({
     setRunStatus('idle');
     setTestRunResult(null);
 
-    const draftKey = `kk_roadmap_code_${studentNis.toLowerCase()}_${modId}`;
-    let savedCode = '';
-    try {
-      savedCode = window.localStorage.getItem(draftKey) || '';
-    } catch {
-      savedCode = '';
-    }
+    const savedCode = serverModuleCodes[modId] || '';
     setCode(savedCode || target.module.starterCode.python || '');
     setActiveModuleId(modId);
   };
 
   const handleCodeChange = (nextCode: string) => {
     setCode(nextCode);
-    if (activeModuleId) {
-      try {
-        window.localStorage.setItem(
-          `kk_roadmap_code_${studentNis.toLowerCase()}_${activeModuleId}`,
-          nextCode,
-        );
-      } catch {
-        // Ignore storage error
-      }
-    }
   };
 
   const handleResetStarterCode = () => {
@@ -405,15 +384,10 @@ export default function StudentRoadmapView({
       const modIdx = sortedModules.findIndex((m) => m.id === mod.id);
       const nextMod = modIdx >= 0 && modIdx + 1 < sortedModules.length ? sortedModules[modIdx + 1] : null;
 
-      setCompletedIds((prev) => {
-        const next = prev.includes(mod.id) ? prev : [...prev, mod.id];
-        try {
-          window.localStorage.setItem(progressStorageKey, JSON.stringify(next));
-        } catch {
-          // Ignore storage error
-        }
-        return next;
-      });
+      setCompletedIds((prev) => (prev.includes(mod.id) ? prev : [...prev, mod.id]));
+      if (submissionInfo?.code) {
+        setServerModuleCodes((prev) => ({ ...prev, [mod.id]: submissionInfo.code }));
+      }
 
       if (nextMod) {
         setJustUnlockedTitle(nextMod.title);
@@ -438,23 +412,15 @@ export default function StudentRoadmapView({
         if (resp.ok) {
           const data = (await resp.json()) as { completedModules?: string[] };
           if (Array.isArray(data.completedModules)) {
-            setCompletedIds((prev) => {
-              const merged = Array.from(new Set([...prev, ...data.completedModules!]));
-              try {
-                window.localStorage.setItem(progressStorageKey, JSON.stringify(merged));
-              } catch {
-                // Ignore storage error
-              }
-              return merged;
-            });
+            setCompletedIds(data.completedModules);
           }
         }
         triggerCrossTabSyncNotice();
       } catch {
-        // Keep local completion state cleanly
+        // Keep current completion state cleanly
       }
     },
-    [sortedModules, progressStorageKey, studentNis],
+    [sortedModules, studentNis],
   );
 
   const runInBrowser = useCallback(

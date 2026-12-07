@@ -57,7 +57,6 @@ import {
   unmarkStudentModuleCompleted,
   resetStudentModules,
   resetAllStudentExamSessions,
-  saveStudentExamProgress,
   saveSubmissionAiGrade,
   setupInitialTeacherPasscode,
   subscribeStoreChanges,
@@ -647,37 +646,6 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({ ok: true, log: saved });
   });
 
-  app.post('/api/exam/sync-state', (req, res) => {
-    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
-    if (!nis) {
-      res.status(400).json({ error: 'NIS siswa wajib diisi.' });
-      return;
-    }
-    const code = typeof req.body?.code === 'string' ? req.body.code : undefined;
-    const paketUjian = typeof req.body?.paketUjian === 'string' ? req.body.paketUjian : undefined;
-    const language = isLanguage(req.body?.language) ? req.body.language : undefined;
-    const rawRem = req.body?.remainingSeconds;
-    const remainingSeconds =
-      typeof rawRem === 'number' && Number.isFinite(rawRem) && rawRem >= 0 ? rawRem : undefined;
-
-    const updated = saveStudentExamProgress({
-      nis,
-      paketUjian,
-      bahasa: language,
-      kodeTerakhir: code,
-      sisaWaktuDetik: remainingSeconds,
-    });
-    if (!updated) {
-      res.status(404).json({ error: 'Siswa tidak ditemukan.' });
-      return;
-    }
-    res.json({
-      ok: true,
-      status: updated.status,
-      sisaWaktuDetik: updated.sisaWaktuDetik ?? null,
-    });
-  });
-
   app.post('/api/exam/submit', async (req, res) => {
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
@@ -903,6 +871,7 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({
       found: Boolean(student),
       completedModules: resolveEffectiveCompletedModules(student, validModuleIds),
+      moduleSubmissions: student?.moduleSubmissions ?? {},
     });
   });
 
