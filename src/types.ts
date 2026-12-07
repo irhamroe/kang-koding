@@ -29,6 +29,7 @@ export interface StudentRecord {
   paketUjian?: string;
   waktuSelesai?: string;
   kodeTerakhir?: string;
+  sisaWaktuDetik?: number | null;
   completedModules?: string[];
   moduleGrades?: Record<string, number>;
   moduleSubmissions?: Record<string, RoadmapModuleSubmission>;

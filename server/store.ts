@@ -910,6 +910,7 @@ export function updateStudentExamResult(params: {
   status: ExamStatus;
   paketUjian: string;
   kodeTerakhir: string;
+  sisaWaktuDetik?: number | null;
 }): StudentRecord {
   const store = ensureStoreLoaded();
   const idx = store.students.findIndex(
@@ -927,6 +928,7 @@ export function updateStudentExamResult(params: {
       paketUjian: params.paketUjian,
       waktuSelesai: now,
       kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
+      ...(params.sisaWaktuDetik !== undefined ? { sisaWaktuDetik: params.sisaWaktuDetik } : {}),
     };
     store.students[idx] = updated;
     persistStore(store);
@@ -945,6 +947,7 @@ export function updateStudentExamResult(params: {
     paketUjian: params.paketUjian,
     waktuSelesai: now,
     kodeTerakhir: params.kodeTerakhir.slice(0, 12000),
+    ...(params.sisaWaktuDetik !== undefined ? { sisaWaktuDetik: params.sisaWaktuDetik } : {}),
   };
   store.students.push(created);
   persistStore(store);
@@ -979,6 +982,7 @@ export function resetAllStudentExamSessions(): number {
       paketUjian: undefined,
       waktuSelesai: undefined,
       kodeTerakhir: undefined,
+      sisaWaktuDetik: null,
     };
   });
   persistStore(store);

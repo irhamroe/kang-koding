@@ -629,6 +629,7 @@ export async function createApiApp(): Promise<express.Express> {
       bahasa: found.bahasa,
       kodeTerakhir: found.kodeTerakhir ?? '',
       paketUjian: found.paketUjian ?? '',
+      sisaWaktuDetik: typeof found.sisaWaktuDetik === 'number' ? found.sisaWaktuDetik : null,
     });
   });
 
@@ -654,6 +655,11 @@ export async function createApiApp(): Promise<express.Express> {
     const paketUjianFallback =
       typeof req.body?.paketUjian === 'string' ? req.body.paketUjian : 'Ujian Pemrograman';
     const terminated = Boolean(req.body?.terminated);
+    const rawRemainingSeconds = req.body?.remainingSeconds;
+    const remainingSeconds =
+      typeof rawRemainingSeconds === 'number' && Number.isFinite(rawRemainingSeconds) && rawRemainingSeconds >= 0
+        ? Math.max(1, Math.round(rawRemainingSeconds))
+        : null;
     const violationReason =
       typeof req.body?.violationReason === 'string' ? req.body.violationReason : '';
     const pelanggaran =
@@ -688,6 +694,7 @@ export async function createApiApp(): Promise<express.Express> {
         status,
         paketUjian,
         kodeTerakhir: code,
+        sisaWaktuDetik: remainingSeconds,
       });
 
       appendActivityLog({
@@ -781,6 +788,7 @@ export async function createApiApp(): Promise<express.Express> {
       status,
       paketUjian,
       kodeTerakhir: code,
+      sisaWaktuDetik: null,
     });
 
     // Simpan juga ke daftar Hasil Pekerjaan (Monitor Ujian) bila belum ada kiriman untuk ujian ini

@@ -33,6 +33,10 @@ function examDraftKey(nis: string, paketId: string): string {
   return `kk_exam_draft_${nis.trim().toLowerCase()}_${paketId.trim().toLowerCase()}`;
 }
 
+function examTimerKey(nis: string, paketId: string): string {
+  return `kk_exam_timer_${nis.trim().toLowerCase()}_${paketId.trim().toLowerCase()}`;
+}
+
 interface ExamSessionViewProps {
   isFullscreen: boolean;
   authSession?: AuthSession;
@@ -103,6 +107,7 @@ export default function ExamSessionView({
     status: string;
     kodeTerakhir?: string;
     paketUjian?: string;
+    sisaWaktuDetik?: number | null;
   } | null>(
     authSession?.role === 'student' && authSession.nis
       ? {
@@ -197,11 +202,16 @@ export default function ExamSessionView({
   const armedRef = useRef<boolean>(false);
   const participantRef = useRef<ActiveExamParticipant | null>(null);
   const violationsRef = useRef<number>(0);
+  const secondsLeftRef = useRef<number>(0);
   const lastViolationAtRef = useRef<number>(0);
 
   useEffect(() => {
     violationsRef.current = violations;
   }, [violations]);
+
+  useEffect(() => {
+    secondsLeftRef.current = secondsLeft;
+  }, [secondsLeft]);
 
   // Live presence heartbeat (Monitor Ujian) selama di lobi maupun saat ujian berlangsung
   const presenceNis = participant?.nis || (authSession?.role === 'student' ? authSession.nis : '') || '';
@@ -305,6 +315,7 @@ export default function ExamSessionView({
             paketUjian: part.paket.title,
             terminated: options.terminated,
             timedOut: Boolean(options.timedOut),
+            remainingSeconds: secondsLeftRef.current,
             violationReason: options.reason,
             pelanggaran: options.violationCount,
             testCases: part.paket.testCases,
@@ -341,8 +352,18 @@ export default function ExamSessionView({
         if (!options.terminated) {
           try {
             window.localStorage.removeItem(examDraftKey(part.nis, part.paket.id));
+            window.localStorage.removeItem(examTimerKey(part.nis, part.paket.id));
           } catch {
             // Ignore storage cleanup error
+          }
+        } else {
+          try {
+            window.localStorage.setItem(
+              examTimerKey(part.nis, part.paket.id),
+              String(Math.max(1, secondsLeftRef.current)),
+            );
+          } catch {
+            // Ignore storage write error
           }
         }
         setParticipant(null);
@@ -490,7 +511,18 @@ export default function ExamSessionView({
 
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+      secondsLeftRef.current = remaining;
       setSecondsLeft(remaining);
+      if (remaining > 0) {
+        try {
+          window.localStorage.setItem(
+            examTimerKey(participant.nis, participant.paket.id),
+            String(remaining),
+          );
+        } catch {
+          // Ignore storage quota error
+        }
+      }
       if (remaining <= 0) {
         void finalizeExam({
           terminated: false,
@@ -558,6 +590,8 @@ export default function ExamSessionView({
     let latestStatus = verifiedInfo?.status;
     let serverSavedCode = verifiedInfo?.kodeTerakhir ?? '';
     let serverSavedPaket = verifiedInfo?.paketUjian ?? '';
+    let serverSavedRemaining: number | null =
+      typeof verifiedInfo?.sisaWaktuDetik === 'number' ? verifiedInfo.sisaWaktuDetik : null;
 
     try {
       const resp = await fetch('/api/exam/verify-student', {
@@ -570,6 +604,10 @@ export default function ExamSessionView({
         latestStatus = fresh.status;
         serverSavedCode = typeof fresh.kodeTerakhir === 'string' ? fresh.kodeTerakhir : '';
         serverSavedPaket = typeof fresh.paketUjian === 'string' ? fresh.paketUjian : '';
+        serverSavedRemaining =
+          typeof fresh.sisaWaktuDetik === 'number' && fresh.sisaWaktuDetik > 0
+            ? fresh.sisaWaktuDetik
+            : null;
         setVerifiedInfo((prev) =>
           prev
             ? {
@@ -577,6 +615,7 @@ export default function ExamSessionView({
                 status: fresh.status,
                 kodeTerakhir: serverSavedCode,
                 paketUjian: serverSavedPaket,
+                sisaWaktuDetik: serverSavedRemaining,
               }
             : fresh,
         );
@@ -604,6 +643,36 @@ export default function ExamSessionView({
       await onRequestFullscreen();
     }
 
+    const fullDurationSeconds = selectedPaket.durationMinutes * 60;
+    let localSavedRemaining: number | null = null;
+    try {
+      const rawTimer = window.localStorage.getItem(examTimerKey(finalNis, selectedPaket.id));
+      if (rawTimer) {
+        const parsed = Number(rawTimer);
+        if (Number.isFinite(parsed) && parsed > 0 && parsed <= fullDurationSeconds) {
+          localSavedRemaining = Math.round(parsed);
+        }
+      }
+    } catch {
+      localSavedRemaining = null;
+    }
+
+    const serverMatchesPaket =
+      !serverSavedPaket ||
+      serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase();
+    const validServerRemaining =
+      serverMatchesPaket &&
+      serverSavedRemaining !== null &&
+      serverSavedRemaining > 0 &&
+      serverSavedRemaining <= fullDurationSeconds
+        ? Math.round(serverSavedRemaining)
+        : null;
+
+    const resumedDurationSeconds =
+      validServerRemaining !== null && localSavedRemaining !== null
+        ? Math.min(validServerRemaining, localSavedRemaining)
+        : (validServerRemaining ?? localSavedRemaining ?? fullDurationSeconds);
+
     const active: ActiveExamParticipant = {
       nis: finalNis,
       nama: finalNama,
@@ -611,7 +680,7 @@ export default function ExamSessionView({
       paket: selectedPaket,
       bahasa: selectedLanguage,
       startedAt: Date.now(),
-      durationSeconds: selectedPaket.durationMinutes * 60,
+      durationSeconds: resumedDurationSeconds,
     };
 
     const starterCode =
