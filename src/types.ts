@@ -222,6 +222,23 @@ export interface RoadmapProgressEntry {
   moduleSubmissions?: Record<string, RoadmapModuleSubmission>;
 }
 
+export interface StoredAiGrade {
+  score: number;
+  summary: string;
+  teacherFeedback: string;
+  strengths: string[];
+  improvements: string[];
+  criteria: Array<{
+    label: string;
+    score: number;
+    maxScore: number;
+    note: string;
+  }>;
+  model: string;
+  mode: 'gemini' | 'local';
+  warning?: string;
+}
+
 export interface CodeSubmission {
   id: string;
   submittedAt: string;
@@ -238,6 +255,7 @@ export interface CodeSubmission {
   nilaiGuru: number | null;
   catatanGuru?: string;
   gradedAt?: string;
+  aiGrade?: StoredAiGrade;
 }
 
 export type UiNode =

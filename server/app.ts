@@ -57,6 +57,7 @@ import {
   unmarkStudentModuleCompleted,
   resetStudentModules,
   resetAllStudentExamSessions,
+  saveSubmissionAiGrade,
   setupInitialTeacherPasscode,
   subscribeStoreChanges,
   updateExamSettings,
@@ -791,7 +792,7 @@ export async function createApiApp(): Promise<express.Express> {
       sisaWaktuDetik: null,
     });
 
-    // Simpan juga ke daftar Hasil Pekerjaan (Monitor Ujian) bila belum ada kiriman untuk ujian ini
+    // Simpan juga ke daftar Hasil Ujian bila belum ada kiriman untuk ujian ini
     if (!findSubmissionByNis(nis, paketUjian)) {
       createSubmission({
         nis,
@@ -799,13 +800,12 @@ export async function createApiApp(): Promise<express.Express> {
         kelas,
         judul: paketUjian,
         code: code || '# (Tidak ada kode yang ditulis sebelum waktu ujian berakhir)',
-        output:
-          executionOutput ||
-          (violationReason ? `Catatan sesi: ${violationReason}` : ''),
+        output: executionOutput,
         status: execStatus,
         pelanggaran,
         nilaiGuru: score,
         catatanGuru: aiGrade?.teacherFeedback || aiGrade?.summary || undefined,
+        aiGrade: aiGrade ?? undefined,
       });
     }
 
@@ -1214,6 +1214,12 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
 
+    const forceReanalyze = Boolean(req.body?.force);
+    if (!forceReanalyze && submission.aiGrade) {
+      res.json({ ok: true, recommendation: submission.aiGrade, cached: true });
+      return;
+    }
+
     const normalizedJudul = submission.judul.trim().toLowerCase();
     const examPkg = listExamPackages(false).find(
       (p) => p.title.trim().toLowerCase() === normalizedJudul,
@@ -1234,6 +1240,7 @@ export async function createApiApp(): Promise<express.Express> {
       ?? (matchedMod ? `${matchedMod.description}\nTugas: ${matchedMod.objective}` : undefined)
       ?? (currentSettings.activeExamQuestion || '');
     const instruksiSoal = examPkg?.instructions ?? matchedMod?.hints ?? [];
+    const cleanOutput = submission.output.startsWith('Catatan sesi:') ? '' : submission.output;
 
     try {
       const recommendation = await generateAiGrade({
@@ -1247,12 +1254,14 @@ export async function createApiApp(): Promise<express.Express> {
         sampleOutput: examPkg?.sampleOutput ?? '',
         testCases: examPkg?.testCases ?? matchedMod?.testCases ?? [],
         kodeSiswa: submission.code,
-        outputSiswa: submission.output,
+        outputSiswa: cleanOutput,
         statusEksekusi: submission.status,
         pelanggaran: submission.pelanggaran,
         kkm: currentSettings.kkm,
         apiKeyOverride: currentSettings.geminiApiKey,
       });
+
+      saveSubmissionAiGrade(submission.id, recommendation);
 
       appendActivityLog({
         nis: submission.nis,

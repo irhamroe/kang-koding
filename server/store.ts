@@ -38,6 +38,7 @@ import type {
   LogSeverity,
   RoadmapModuleSubmission,
   StoreData,
+  StoredAiGrade,
   StudentRecord,
 } from './types.ts';
 
@@ -1232,6 +1233,7 @@ export function createSubmission(input: {
   pelanggaran: number;
   nilaiGuru?: number | null;
   catatanGuru?: string;
+  aiGrade?: StoredAiGrade;
 }): CodeSubmission {
   const store = ensureStoreLoaded();
   const created: CodeSubmission = {
@@ -1258,6 +1260,7 @@ export function createSubmission(input: {
       typeof input.catatanGuru === 'string' && input.catatanGuru.trim()
         ? input.catatanGuru.trim().slice(0, 2000)
         : undefined,
+    aiGrade: input.aiGrade,
   };
 
   store.submissions.unshift(created);
@@ -1283,6 +1286,23 @@ export function createSubmission(input: {
   persistStore(store);
   syncSubmissionToFirestore(created);
   return created;
+}
+
+export function saveSubmissionAiGrade(
+  id: string,
+  aiGrade: StoredAiGrade,
+): CodeSubmission | null {
+  const store = ensureStoreLoaded();
+  const idx = store.submissions.findIndex((s) => s.id === id);
+  if (idx < 0) return null;
+  const updated: CodeSubmission = {
+    ...store.submissions[idx],
+    aiGrade,
+  };
+  store.submissions[idx] = updated;
+  persistStore(store);
+  syncSubmissionToFirestore(updated);
+  return updated;
 }
 
 export function gradeSubmission(

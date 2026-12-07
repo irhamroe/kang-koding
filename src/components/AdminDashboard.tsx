@@ -1010,22 +1010,24 @@ export default function AdminDashboard({
     setSubScoreInput(sub.nilaiGuru !== null ? String(sub.nilaiGuru) : '');
     setSubNoteInput(sub.catatanGuru ?? '');
     setCopiedSubCode(false);
-    setAiRecommendation(null);
+    setAiRecommendation(sub.aiGrade ? (sub.aiGrade as AiGradeRecommendation) : null);
     setAiGradeError(null);
     setAiGradeLoading(false);
   };
 
   const handleRequestAiGrade = async () => {
     if (!token || !inspectingSubmission) return;
+    const force = Boolean(aiRecommendation);
     setAiGradeLoading(true);
     setAiGradeError(null);
-    setAiRecommendation(null);
+    if (force) setAiRecommendation(null);
     try {
       const resp = await fetch(
         `/api/admin/submissions/${encodeURIComponent(inspectingSubmission.id)}/ai-grade`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ force }),
         },
       );
       const data = await resp.json();
