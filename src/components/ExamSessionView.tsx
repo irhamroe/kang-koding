@@ -29,6 +29,10 @@ function formatTimer(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function examDraftKey(nis: string, paketId: string): string {
+  return `kk_exam_draft_${nis.trim().toLowerCase()}_${paketId.trim().toLowerCase()}`;
+}
+
 interface ExamSessionViewProps {
   isFullscreen: boolean;
   authSession?: AuthSession;
@@ -97,6 +101,8 @@ export default function ExamSessionView({
     nama: string;
     kelas: string;
     status: string;
+    kodeTerakhir?: string;
+    paketUjian?: string;
   } | null>(
     authSession?.role === 'student' && authSession.nis
       ? {
@@ -167,6 +173,7 @@ export default function ExamSessionView({
 
   // Active exam state
   const [participant, setParticipant] = useState<ActiveExamParticipant | null>(null);
+  const [sessionInitialCode, setSessionInitialCode] = useState<string>('');
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [violations, setViolations] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -331,6 +338,13 @@ export default function ExamSessionView({
           aiGrade: showResultDirectly ? (data.aiGrade ?? null) : null,
           participant: part,
         });
+        if (!options.terminated) {
+          try {
+            window.localStorage.removeItem(examDraftKey(part.nis, part.paket.id));
+          } catch {
+            // Ignore storage cleanup error
+          }
+        }
         setParticipant(null);
         triggerCrossTabSyncNotice();
       } catch {
@@ -542,21 +556,33 @@ export default function ExamSessionView({
     }
 
     let latestStatus = verifiedInfo?.status;
-    if (latestStatus === 'Dihentikan (Pelanggaran)' || latestStatus === 'Selesai') {
-      try {
-        const resp = await fetch('/api/exam/verify-student', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nis: finalNis }),
-        });
-        if (resp.ok) {
-          const fresh = await resp.json();
-          latestStatus = fresh.status;
-          setVerifiedInfo((prev) => (prev ? { ...prev, status: fresh.status } : fresh));
-        }
-      } catch {
-        // Keep cached status when offline
+    let serverSavedCode = verifiedInfo?.kodeTerakhir ?? '';
+    let serverSavedPaket = verifiedInfo?.paketUjian ?? '';
+
+    try {
+      const resp = await fetch('/api/exam/verify-student', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nis: finalNis }),
+      });
+      if (resp.ok) {
+        const fresh = await resp.json();
+        latestStatus = fresh.status;
+        serverSavedCode = typeof fresh.kodeTerakhir === 'string' ? fresh.kodeTerakhir : '';
+        serverSavedPaket = typeof fresh.paketUjian === 'string' ? fresh.paketUjian : '';
+        setVerifiedInfo((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: fresh.status,
+                kodeTerakhir: serverSavedCode,
+                paketUjian: serverSavedPaket,
+              }
+            : fresh,
+        );
       }
+    } catch {
+      // Keep cached info when offline
     }
 
     if (latestStatus === 'Dihentikan (Pelanggaran)') {
@@ -588,7 +614,26 @@ export default function ExamSessionView({
       durationSeconds: selectedPaket.durationMinutes * 60,
     };
 
-    latestCodeRef.current = selectedPaket.starterCode[selectedLanguage];
+    const starterCode =
+      selectedPaket.starterCode[selectedLanguage] ?? selectedPaket.starterCode.python ?? '';
+    let localDraft = '';
+    try {
+      localDraft = window.localStorage.getItem(examDraftKey(finalNis, selectedPaket.id)) || '';
+    } catch {
+      localDraft = '';
+    }
+    const serverCodeMatchesPaket =
+      Boolean(serverSavedCode.trim()) &&
+      (!serverSavedPaket ||
+        serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase());
+    const restoredCode = localDraft.trim()
+      ? localDraft
+      : serverCodeMatchesPaket
+        ? serverSavedCode
+        : starterCode;
+
+    latestCodeRef.current = restoredCode;
+    setSessionInitialCode(restoredCode);
     terminatingRef.current = false;
     violationsRef.current = 0;
     lastViolationAtRef.current = 0;
@@ -945,13 +990,18 @@ export default function ExamSessionView({
             examMode
             authSession={authSession}
             violations={violations}
-            initialCode={starterCode}
+            initialCode={sessionInitialCode || starterCode}
             resetCode={starterCode}
             examLocked={isSubmitting}
             blockClipboard={blockClipboard}
             allowVisualize={allowDebugInExam}
             onCodeChange={(c) => {
               latestCodeRef.current = c;
+              try {
+                window.localStorage.setItem(examDraftKey(participant.nis, participant.paket.id), c);
+              } catch {
+                // Ignore storage quota errors
+              }
             }}
             onClipboardViolation={(action) => {
               recordViolation('Pelanggaran Clipboard', action);

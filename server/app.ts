@@ -627,6 +627,8 @@ export async function createApiApp(): Promise<express.Express> {
       kelas: found.kelas,
       status: found.status,
       bahasa: found.bahasa,
+      kodeTerakhir: found.kodeTerakhir ?? '',
+      paketUjian: found.paketUjian ?? '',
     });
   });
 
