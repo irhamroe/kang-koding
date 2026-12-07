@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { ExamPackage, Language, LearningModule, RunResult } from '../types';
 import { startBrowserPythonInteractive } from '../utils/browserPython';
+import { isOutputMatching } from '../utils/outputMatch';
 import MaterialContent from './MaterialContent';
 
 export type StudentPreviewTarget =
@@ -223,11 +224,10 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
           for (const tc of activeTestCases) {
             const single = await runInBrowserFallback(displayedCode, tc.input);
             const actual = single.stdout.trim();
-            const expected = tc.expectedOutput.trim();
             results.push({
               id: tc.id,
               label: tc.label,
-              passed: !single.stderr && actual === expected,
+              passed: !single.stderr && isOutputMatching(single.stdout, tc.expectedOutput),
               input: tc.input,
               expectedOutput: tc.expectedOutput,
               actualOutput: actual || single.stderr || '(tidak ada output)',
@@ -256,11 +256,10 @@ export default function StudentPreviewModal({ target, onClose }: StudentPreviewM
           for (const tc of activeTestCases) {
             const single = await runInBrowserFallback(displayedCode, tc.input);
             const actual = single.stdout.trim();
-            const expected = tc.expectedOutput.trim();
             results.push({
               id: tc.id,
               label: tc.label,
-              passed: !single.stderr && actual === expected,
+              passed: !single.stderr && isOutputMatching(single.stdout, tc.expectedOutput),
               input: tc.input,
               expectedOutput: tc.expectedOutput,
               actualOutput: actual || single.stderr || '(tidak ada output)',

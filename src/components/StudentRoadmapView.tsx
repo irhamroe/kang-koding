@@ -33,6 +33,7 @@ import {
   type BrowserPythonController,
   type BrowserUiOptions,
 } from '../utils/browserPython';
+import { isOutputMatching } from '../utils/outputMatch';
 import { usePresenceHeartbeat } from '../utils/presence';
 import { triggerCrossTabSyncNotice, useRealtimeSync } from '../utils/realtimeSync';
 import CodeEditor from './CodeEditor';
@@ -49,15 +50,6 @@ interface OutputSegment {
   id: number;
   kind: 'stdout' | 'stderr' | 'info';
   text: string;
-}
-
-function normalizeOutput(s: string): string {
-  return s
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .trim();
 }
 
 async function runBrowserTestCases(
@@ -129,9 +121,7 @@ async function runBrowserTestCases(
     });
 
     totalMs += single.ms;
-    const actual = normalizeOutput(out);
-    const expected = normalizeOutput(tc.expectedOutput);
-    const passed = single.success && actual === expected;
+    const passed = single.success && isOutputMatching(out, tc.expectedOutput);
     results.push({
       id: tc.id,
       label: tc.label,

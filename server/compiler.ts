@@ -538,13 +538,112 @@ export async function analyzeCode(
   });
 }
 
-function normalizeOutput(s: string): string {
-  return s
+function isDecorativeLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  return /^[=\-*_#~.+|]+$/.test(trimmed);
+}
+
+function normalizeTextLoose(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\b(\d+)\.0+\b/g, '$1')
+    .replace(/\s*([:=,\-|/])\s*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeLines(raw: string): string[] {
+  return raw
     .replace(/\r\n/g, '\n')
     .split('\n')
-    .map((line) => line.trimEnd())
-    .join('\n')
-    .trim();
+    .filter((line) => !isDecorativeLine(line))
+    .map((line) => normalizeTextLoose(line))
+    .filter(Boolean);
+}
+
+function extractNumbers(text: string): string[] {
+  const normalized = text.replace(/\b(\d+)\.0+\b/g, '$1');
+  return normalized.match(/-?\d+(?:\.\d+)?/g) ?? [];
+}
+
+function containsOrderedSubsequence(haystack: string, needles: string[]): boolean {
+  let pos = 0;
+  for (const needle of needles) {
+    if (!needle) continue;
+    const idx = haystack.indexOf(needle, pos);
+    if (idx < 0) return false;
+    pos = idx + needle.length;
+  }
+  return true;
+}
+
+function stripOptionalUnitAfterNumber(value: string): string {
+  const m = value.match(/^(-?\d+(?:\.\d+)?)\s+[a-z]{2,12}$/i);
+  return m ? m[1] : value;
+}
+
+function isOutputMatching(actualRaw: string, expectedRaw: string): boolean {
+  const expectedTrimmed = expectedRaw.trim();
+  const actualTrimmed = actualRaw.trim();
+  if (!expectedTrimmed) return true;
+  if (!actualTrimmed) return false;
+
+  const expectedLines = normalizeLines(expectedRaw);
+  const actualLines = normalizeLines(actualRaw);
+  if (expectedLines.length === 0) return true;
+  if (actualLines.length === 0) return false;
+
+  if (
+    expectedLines.length === actualLines.length &&
+    expectedLines.every((line, idx) => line === actualLines[idx])
+  ) {
+    return true;
+  }
+
+  const actualJoined = actualLines.join('\n');
+  if (containsOrderedSubsequence(actualJoined, expectedLines)) {
+    const expNums = extractNumbers(expectedLines.join(' '));
+    const actNums = extractNumbers(actualJoined);
+    if (expNums.length === 0 || containsOrderedSubsequence(actNums.join('|'), expNums)) {
+      return true;
+    }
+  }
+
+  const expectedCoreTokens: string[] = [];
+  for (const line of expectedLines) {
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 0 && colonIdx < line.length - 1) {
+      const val = line.slice(colonIdx + 1).trim();
+      const coreVal = stripOptionalUnitAfterNumber(val);
+      if (coreVal) expectedCoreTokens.push(coreVal);
+    } else {
+      expectedCoreTokens.push(line);
+    }
+  }
+
+  if (expectedCoreTokens.length > 0) {
+    const expNums = extractNumbers(expectedLines.join(' '));
+    const actNums = extractNumbers(actualJoined);
+    const numbersOk =
+      expNums.length === 0 ||
+      (actNums.length >= expNums.length &&
+        (() => {
+          let cursor = 0;
+          for (const n of expNums) {
+            const found = actNums.indexOf(n, cursor);
+            if (found < 0) return false;
+            cursor = found + 1;
+          }
+          return true;
+        })());
+
+    if (numbersOk && containsOrderedSubsequence(actualJoined, expectedCoreTokens)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export async function runCode(
@@ -619,9 +718,8 @@ export async function runCode(
           pythonPath,
         });
         totalDuration += res.durationMs;
-        const actual = normalizeOutput(res.stdout);
-        const expected = normalizeOutput(tc.expectedOutput);
-        const passed = !res.timedOut && res.exitCode === 0 && actual === expected;
+        const passed =
+          !res.timedOut && res.exitCode === 0 && isOutputMatching(res.stdout, tc.expectedOutput);
 
         results.push({
           id: tc.id,
