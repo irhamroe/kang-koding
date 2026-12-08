@@ -1484,7 +1484,7 @@ export async function createApiApp(): Promise<express.Express> {
       res.status(404).json({ error: 'Kiriman jawaban tidak ditemukan.' });
       return;
     }
-    res.json({ ok: true, submissions: listSubmissions() });
+    res.json({ ok: true, submissions: listSubmissions(), students: listStudents() });
   });
 
   app.post('/api/admin/submissions/bulk-delete', requireTeacherAuth, (req, res) => {
@@ -1492,7 +1492,7 @@ export async function createApiApp(): Promise<express.Express> {
       ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string')
       : [];
     const removedCount = deleteSubmissionsBatch(ids);
-    res.json({ ok: true, removedCount, submissions: listSubmissions() });
+    res.json({ ok: true, removedCount, submissions: listSubmissions(), students: listStudents() });
   });
 
   app.get('/api/admin/submissions/export', requireTeacherAuth, (_req, res) => {

@@ -708,6 +708,12 @@ export default function ExamSessionView({
       // Keep cached info when offline
     }
 
+    const serverMatchesPaket =
+      (Boolean(serverSavedPaketId) && serverSavedPaketId === selectedPaket.id) ||
+      (!serverSavedPaketId && !serverSavedPaket) ||
+      (Boolean(serverSavedPaket) &&
+        serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase());
+
     if (latestStatus === 'Dihentikan (Pelanggaran)') {
       setVerifyError(
         'Sesi ujian siswa ini sedang dikunci akibat pelanggaran sebelumnya. Minta admin membuka kunci di Halaman Admin.',
@@ -715,7 +721,7 @@ export default function ExamSessionView({
       return;
     }
 
-    if (latestStatus === 'Selesai') {
+    if (latestStatus === 'Selesai' && serverMatchesPaket) {
       setVerifyError(
         'Anda sudah menyelesaikan ujian ini. Hubungi admin apabila perlu mengulang sesi ujian.',
       );
@@ -728,11 +734,6 @@ export default function ExamSessionView({
     }
 
     const fullDurationSeconds = selectedPaket.durationMinutes * 60;
-    const serverMatchesPaket =
-      (Boolean(serverSavedPaketId) && serverSavedPaketId === selectedPaket.id) ||
-      (!serverSavedPaketId && !serverSavedPaket) ||
-      (Boolean(serverSavedPaket) &&
-        serverSavedPaket.trim().toLowerCase() === selectedPaket.title.trim().toLowerCase());
     const validServerRemaining =
       serverMatchesPaket &&
       serverSavedRemaining !== null &&

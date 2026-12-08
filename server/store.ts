@@ -1611,25 +1611,64 @@ export function gradeSubmission(
   return updated;
 }
 
+function resetStudentsForDeletedSubmissions(
+  store: StoreData,
+  removedSubs: CodeSubmission[],
+): StudentRecord[] {
+  const touched: StudentRecord[] = [];
+  for (const sub of removedSubs) {
+    const cleanNis = sub.nis.trim().toLowerCase();
+    const cleanTitle = sub.judul.trim().toLowerCase();
+    const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+    if (idx < 0) continue;
+    const student = store.students[idx];
+    const studentPaket = (student.paketUjian ?? '').trim().toLowerCase();
+    const matchesExam = !studentPaket || studentPaket === cleanTitle || student.status === 'Selesai';
+    if (!matchesExam) continue;
+
+    const reset: StudentRecord = {
+      ...student,
+      status: 'Belum Ujian',
+      nilai: null,
+      pelanggaran: 0,
+      paketUjian: undefined,
+      paketUjianId: undefined,
+      waktuSelesai: undefined,
+      kodeTerakhir: undefined,
+      sisaWaktuDetik: null,
+    };
+    store.students[idx] = reset;
+    touched.push(reset);
+  }
+  return touched;
+}
+
 export function deleteSubmission(id: string): boolean {
   const store = ensureStoreLoaded();
-  const before = store.submissions.length;
+  const target = store.submissions.find((s) => s.id === id);
+  if (!target) return false;
   store.submissions = store.submissions.filter((s) => s.id !== id);
-  if (store.submissions.length !== before) {
-    persistStore(store);
-    deleteSubmissionFromFirestore(id);
-    return true;
+  const touchedStudents = resetStudentsForDeletedSubmissions(store, [target]);
+  persistStore(store);
+  deleteSubmissionFromFirestore(id);
+  for (const st of touchedStudents) {
+    syncStudentToFirestore(st);
   }
-  return false;
+  return true;
 }
 
 export function deleteSubmissionsBatch(ids: string[]): number {
   const store = ensureStoreLoaded();
   const idSet = new Set(ids);
-  const removed = store.submissions.filter((s) => idSet.has(s.id)).map((s) => s.id);
-  if (removed.length === 0) return 0;
+  const removedSubs = store.submissions.filter((s) => idSet.has(s.id));
+  if (removedSubs.length === 0) return 0;
+  const removedIds = removedSubs.map((s) => s.id);
   store.submissions = store.submissions.filter((s) => !idSet.has(s.id));
+  const touchedStudents = resetStudentsForDeletedSubmissions(store, removedSubs);
   persistStore(store);
-  deleteSubmissionsBatchFromFirestore(removed);
-  return removed.length;
+  deleteSubmissionsBatchFromFirestore(removedIds);
+  if (touchedStudents.length > 0) {
+    syncStudentsBatchToFirestore(touchedStudents);
+  }
+  return removedIds.length;
 }

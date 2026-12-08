@@ -1233,6 +1233,7 @@ export default function AdminDashboard({
         }
         const data = await resp.json();
         setSubmissions(data.submissions);
+        if (Array.isArray(data.students)) setStudents(data.students);
         setSelectedSubmissionIds((prev) => prev.filter((item) => item !== sub.id));
         if (inspectingSubmission?.id === sub.id) {
           handleCloseInspectSubmission();
@@ -1254,6 +1255,7 @@ export default function AdminDashboard({
         }
         const data = await resp.json();
         setSubmissions(data.submissions);
+        if (Array.isArray(data.students)) setStudents(data.students);
         setSelectedSubmissionIds([]);
         setConfirmDeleteSubmission(null);
         setBanner({
