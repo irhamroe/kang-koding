@@ -539,6 +539,32 @@ export async function analyzeCode(
 }
 
 const NUMBER_RE = /-?\d+(?:\.\d+)?/g;
+const OPTIONAL_UNIT_WORDS = new Set([
+  'tahun',
+  'thn',
+  'cm',
+  'mm',
+  'km',
+  'kg',
+  'gr',
+  'gram',
+  'meter',
+  'rp',
+  'rupiah',
+  'poin',
+  'nilai',
+  'buah',
+  'pcs',
+  'unit',
+  'orang',
+  'siswa',
+  'hari',
+  'jam',
+  'menit',
+  'detik',
+  'derajat',
+  'persen',
+]);
 
 function isDecorativeLine(line: string): boolean {
   const trimmed = line.trim();
@@ -546,11 +572,28 @@ function isDecorativeLine(line: string): boolean {
   return /^[=\-*_#~.+|]+$/.test(trimmed);
 }
 
+function isSectionHeaderLine(rawLine: string): boolean {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return true;
+  if (isDecorativeLine(trimmed)) return true;
+  if (/^[=\-*_#~]{2,}.+[=\-*_#~]{2,}$/.test(trimmed)) return true;
+  if (
+    !/[:=?]/.test(trimmed) &&
+    !/\d/.test(trimmed) &&
+    trimmed.length >= 4 &&
+    trimmed === trimmed.toUpperCase() &&
+    /[A-Z]/.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function normalizeTextLoose(text: string): string {
   return text
     .toLowerCase()
     .replace(/\b(\d+)\.0+\b/g, '$1')
-    .replace(/\s*([:=,\-|/])\s*/g, '$1')
+    .replace(/\s*([:=,\-|/?])\s*/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -610,6 +653,24 @@ function numbersContainOrdered(actualNums: string[], expectedNums: string[]): bo
   return true;
 }
 
+function numbersContainBag(actualNums: string[], expectedNums: string[]): boolean {
+  if (expectedNums.length === 0) return true;
+  if (actualNums.length < expectedNums.length) return false;
+  const used = new Array<boolean>(actualNums.length).fill(false);
+  for (const expNum of expectedNums) {
+    let matchedIdx = -1;
+    for (let i = 0; i < actualNums.length; i++) {
+      if (!used[i] && numbersApproximatelyEqual(actualNums[i], expNum)) {
+        matchedIdx = i;
+        break;
+      }
+    }
+    if (matchedIdx < 0) return false;
+    used[matchedIdx] = true;
+  }
+  return true;
+}
+
 function maskNumbers(text: string): string {
   return text.replace(NUMBER_RE, '<num>');
 }
@@ -635,8 +696,25 @@ function containsOrderedSubsequence(haystack: string, needles: string[]): boolea
 }
 
 function stripOptionalUnitAfterNumber(value: string): string {
-  const m = value.match(/^(-?\d+(?:\.\d+)?)\s+[a-z]{2,12}$/i);
-  return m ? m[1] : value;
+  const m = value.match(/^(-?\d+(?:\.\d+)?)\s+([a-z]{2,12})$/i);
+  if (m && OPTIONAL_UNIT_WORDS.has(m[2].toLowerCase())) {
+    return m[1];
+  }
+  return value;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWholeWord(text: string, word: string): boolean {
+  const re = new RegExp(`(^|[^a-z0-9_])${escapeRegExp(word)}($|[^a-z0-9_])`, 'i');
+  return re.test(text);
+}
+
+function countWholeWord(text: string, word: string): number {
+  const re = new RegExp(`(^|[^a-z0-9_])${escapeRegExp(word)}(?=$|[^a-z0-9_])`, 'gi');
+  return (text.match(re) ?? []).length;
 }
 
 function isOutputMatching(actualRaw: string, expectedRaw: string): boolean {
@@ -670,27 +748,97 @@ function isOutputMatching(actualRaw: string, expectedRaw: string): boolean {
     return true;
   }
 
-  const expectedCoreTokens: string[] = [];
-  for (const line of expectedLines) {
-    const colonIdx = line.indexOf(':');
-    if (colonIdx > 0 && colonIdx < line.length - 1) {
-      const val = line.slice(colonIdx + 1).trim();
-      const coreVal = stripOptionalUnitAfterNumber(val);
-      if (coreVal) expectedCoreTokens.push(maskNumbers(coreVal));
-    } else {
-      expectedCoreTokens.push(maskNumbers(line));
+  const rawExpectedLines = expectedRaw
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((line) => !isSectionHeaderLine(line));
+
+  const contentExpectedNormalized = rawExpectedLines
+    .map((line) => normalizeTextLoose(line))
+    .filter(Boolean);
+
+  if (contentExpectedNormalized.length === 0) {
+    return actualLines.length > 0;
+  }
+
+  const requiredNums = extractNumbers(contentExpectedNormalized.join(' '));
+  if (!numbersContainBag(actNumsAll, requiredNums)) {
+    return false;
+  }
+
+  const requiredTextValues: string[] = [];
+  let expectedTrueCount = 0;
+  let expectedFalseCount = 0;
+  let hasStructuredLines = false;
+
+  for (const rawLine of rawExpectedLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const sepMatch = trimmed.match(/^[^:=?]+[:=?]\s*(.+)$/);
+    if (sepMatch) {
+      hasStructuredLines = true;
+      const rhsRaw = sepMatch[1].trim();
+      const rhsNorm = stripOptionalUnitAfterNumber(normalizeTextLoose(rhsRaw));
+      if (!rhsNorm) continue;
+
+      if (rhsNorm === 'true') {
+        expectedTrueCount++;
+        continue;
+      }
+      if (rhsNorm === 'false') {
+        expectedFalseCount++;
+        continue;
+      }
+      if (/^-?\d+(?:\.\d+)?$/.test(rhsNorm)) {
+        continue;
+      }
+
+      const textOnly = rhsNorm
+        .replace(NUMBER_RE, ' ')
+        .split(/\s+/)
+        .filter((w) => w && !OPTIONAL_UNIT_WORDS.has(w))
+        .join(' ')
+        .trim();
+      if (textOnly) {
+        requiredTextValues.push(textOnly);
+      }
     }
   }
 
-  if (
-    expectedCoreTokens.length > 0 &&
-    numbersContainOrdered(actNumsAll, expNumsAll) &&
-    containsOrderedSubsequence(maskedActualJoined, expectedCoreTokens)
-  ) {
-    return true;
+  const actualPlainLower = actualRaw.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  if (expectedTrueCount > 0 && countWholeWord(actualPlainLower, 'true') < expectedTrueCount) {
+    return false;
+  }
+  if (expectedFalseCount > 0 && countWholeWord(actualPlainLower, 'false') < expectedFalseCount) {
+    return false;
   }
 
-  return false;
+  if (hasStructuredLines) {
+    return requiredTextValues.every((val) => {
+      if (val.length <= 2) {
+        return hasWholeWord(actualPlainLower, val);
+      }
+      return actualPlainLower.includes(val) || actualJoined.includes(val);
+    });
+  }
+
+  const significantWords = Array.from(
+    new Set(
+      contentExpectedNormalized
+        .join(' ')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !OPTIONAL_UNIT_WORDS.has(w)),
+    ),
+  );
+
+  if (significantWords.length === 0) {
+    return requiredNums.length > 0 || actualLines.length > 0;
+  }
+
+  const matchedWords = significantWords.filter((w) => actualPlainLower.includes(w)).length;
+  return matchedWords / significantWords.length >= 0.6;
 }
 
 export async function runCode(
