@@ -1225,6 +1225,28 @@ export function deleteStudentByNis(nis: string): boolean {
   return false;
 }
 
+export function resetStudentExamSession(nis: string): StudentRecord | null {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) return null;
+  const reset: StudentRecord = {
+    ...store.students[idx],
+    status: 'Belum Ujian',
+    nilai: null,
+    pelanggaran: 0,
+    paketUjian: undefined,
+    paketUjianId: undefined,
+    waktuSelesai: undefined,
+    kodeTerakhir: undefined,
+    sisaWaktuDetik: null,
+  };
+  store.students[idx] = reset;
+  persistStore(store);
+  syncStudentToFirestore(reset);
+  return reset;
+}
+
 export function resetAllStudentExamSessions(): number {
   const store = ensureStoreLoaded();
   let count = 0;

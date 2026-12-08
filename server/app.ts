@@ -56,6 +56,7 @@ import {
   setStudentModuleGrade,
   unmarkStudentModuleCompleted,
   resetStudentModules,
+  resetStudentExamSession,
   resetAllStudentExamSessions,
   saveStudentExamProgressFast,
   saveStudentModuleDraftFast,
@@ -628,12 +629,25 @@ export async function createApiApp(): Promise<express.Express> {
       res.status(400).json({ error: 'Nomor Induk Siswa (NIS) wajib diisi.' });
       return;
     }
-    const found = findStudentByNis(nis);
+    let found = findStudentByNis(nis);
     if (!found) {
       res.status(404).json({
         error: 'NIS tidak ditemukan di daftar siswa. Hubungi admin/pengajar atau lengkapi data di bawah.',
       });
       return;
+    }
+    // Jika status siswa 'Selesai' namun hasil ujiannya sudah dihapus oleh admin dari daftar Hasil Ujian,
+    // otomatis reset statusnya menjadi 'Belum Ujian' agar siswa dapat langsung mengulang ujian.
+    if (found.status === 'Selesai') {
+      const hasSubmission = found.paketUjian
+        ? Boolean(findSubmissionByNis(found.nis, found.paketUjian))
+        : listSubmissions().some(
+            (s) => s.nis.trim().toLowerCase() === found!.nis.trim().toLowerCase(),
+          );
+      if (!hasSubmission) {
+        const reset = resetStudentExamSession(found.nis);
+        if (reset) found = reset;
+      }
     }
     res.json({
       nis: found.nis,
