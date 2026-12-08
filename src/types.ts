@@ -138,6 +138,8 @@ export interface LearningModule {
   starterCode: Record<Language, string>;
   testCases: TestCase[];
   order: number;
+  unlockedClasses?: string[];
+  unlockedStudents?: string[];
 }
 
 export interface ExamPackage {
@@ -145,6 +147,7 @@ export interface ExamPackage {
   title: string;
   grade: string;
   targetClasses?: string[];
+  targetStudents?: string[];
   durationMinutes: number;
   active?: boolean;
   description: string;

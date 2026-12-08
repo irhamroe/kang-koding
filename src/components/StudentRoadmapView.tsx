@@ -279,12 +279,24 @@ export default function StudentRoadmapView({
 
   const sortedModules = useMemo(() => [...modules].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)), [modules]);
 
+  const studentKelasNormalized = (authSession.kelas ?? '').trim().toLowerCase();
+  const studentNisNormalized = (authSession.nis ?? '').trim().toLowerCase();
+
   const moduleStates = useMemo(() => {
     let foundCurrent = false;
     return sortedModules.map((mod, idx) => {
       const completed = completedSet.has(mod.id);
       const prevCompleted = idx === 0 || completedSet.has(sortedModules[idx - 1]?.id);
-      const unlocked = completed || prevCompleted;
+      const unlockedByClass =
+        studentKelasNormalized.length > 0 &&
+        Array.isArray(mod.unlockedClasses) &&
+        mod.unlockedClasses.some((c) => c.trim().toLowerCase() === studentKelasNormalized);
+      const unlockedByStudent =
+        studentNisNormalized.length > 0 &&
+        Array.isArray(mod.unlockedStudents) &&
+        mod.unlockedStudents.some((n) => n.trim().toLowerCase() === studentNisNormalized);
+      const unlockedByAdmin = unlockedByClass || unlockedByStudent;
+      const unlocked = completed || prevCompleted || unlockedByAdmin;
       const isCurrent = unlocked && !completed && !foundCurrent;
       if (isCurrent) {
         foundCurrent = true;
@@ -294,10 +306,11 @@ export default function StudentRoadmapView({
         index: idx,
         completed,
         unlocked,
+        unlockedByAdmin,
         isCurrent,
       };
     });
-  }, [sortedModules, completedSet]);
+  }, [sortedModules, completedSet, studentKelasNormalized, studentNisNormalized]);
 
   const completedCount = useMemo(
     () => moduleStates.filter((m) => m.completed).length,
@@ -1033,7 +1046,7 @@ export default function StudentRoadmapView({
               </div>
             ) : (
               <div className="relative space-y-4">
-                {moduleStates.map(({ module: mod, index, completed, unlocked, isCurrent }) => {
+                {moduleStates.map(({ module: mod, index, completed, unlocked, unlockedByAdmin, isCurrent }) => {
                   const prevTitle = index > 0 ? modules[index - 1]?.title : '';
                   return (
                     <div
@@ -1086,6 +1099,10 @@ export default function StudentRoadmapView({
                               ) : isCurrent ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
                                   Materi Aktif
+                                </span>
+                              ) : unlockedByAdmin ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-800">
+                                  Dibuka oleh Guru
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">

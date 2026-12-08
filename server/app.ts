@@ -1527,6 +1527,7 @@ export async function createApiApp(): Promise<express.Express> {
       title: title.slice(0, 120),
       grade: grade.slice(0, 32),
       targetClasses: sanitizeStringArray(req.body?.targetClasses, 50, 60),
+      targetStudents: sanitizeStringArray(req.body?.targetStudents, 500, 40),
       durationMinutes,
       active: req.body?.active !== false,
       description: description.slice(0, 20000),
@@ -1591,6 +1592,10 @@ export async function createApiApp(): Promise<express.Express> {
         req.body?.targetClasses !== undefined
           ? sanitizeStringArray(req.body.targetClasses, 50, 60)
           : existing.targetClasses ?? [],
+      targetStudents:
+        req.body?.targetStudents !== undefined
+          ? sanitizeStringArray(req.body.targetStudents, 500, 40)
+          : existing.targetStudents ?? [],
       durationMinutes:
         typeof req.body?.durationMinutes === 'number' && req.body.durationMinutes > 0
           ? Math.min(240, Math.round(req.body.durationMinutes))
@@ -1696,6 +1701,8 @@ export async function createApiApp(): Promise<express.Express> {
         cpp: typeof req.body?.starterCode?.cpp === 'string' ? req.body.starterCode.cpp : '',
       },
       testCases: sanitizeTestCases(req.body?.testCases),
+      unlockedClasses: sanitizeStringArray(req.body?.unlockedClasses, 50, 60),
+      unlockedStudents: sanitizeStringArray(req.body?.unlockedStudents, 500, 40),
     };
 
     const saved = upsertLearningModule(mod);
@@ -1769,6 +1776,14 @@ export async function createApiApp(): Promise<express.Express> {
       },
       testCases:
         req.body?.testCases !== undefined ? sanitizeTestCases(req.body.testCases) : existing.testCases,
+      unlockedClasses:
+        req.body?.unlockedClasses !== undefined
+          ? sanitizeStringArray(req.body.unlockedClasses, 50, 60)
+          : existing.unlockedClasses ?? [],
+      unlockedStudents:
+        req.body?.unlockedStudents !== undefined
+          ? sanitizeStringArray(req.body.unlockedStudents, 500, 40)
+          : existing.unlockedStudents ?? [],
     };
 
     const saved = upsertLearningModule(updated);

@@ -117,18 +117,27 @@ export default function ExamSessionView({
   const studentKelasNormalized = (verifiedInfo?.kelas || kelasInput || authSession?.kelas || '')
     .trim()
     .toLowerCase();
+  const studentNisNormalized = (verifiedInfo?.nis || nisInput || authSession?.nis || '')
+    .trim()
+    .toLowerCase();
 
   const activePackages = useMemo(() => {
     const enabled = examPackages.filter((p) => p.active !== false);
-    if (!studentKelasNormalized) return enabled;
     return enabled.filter((p) => {
+      const targetStudents = Array.isArray(p.targetStudents)
+        ? p.targetStudents.map((n) => n.trim().toLowerCase()).filter(Boolean)
+        : [];
+      if (targetStudents.length > 0) {
+        return studentNisNormalized.length > 0 && targetStudents.includes(studentNisNormalized);
+      }
+      if (!studentKelasNormalized) return true;
       const targets = Array.isArray(p.targetClasses)
         ? p.targetClasses.map((c) => c.trim().toLowerCase()).filter(Boolean)
         : [];
       if (targets.length === 0) return true;
       return targets.includes(studentKelasNormalized);
     });
-  }, [examPackages, studentKelasNormalized]);
+  }, [examPackages, studentKelasNormalized, studentNisNormalized]);
 
   const [selectedPaketId, setSelectedPaketId] = useState<string>('');
   const [selectedLanguage, setSelectedLanguage] = useState<Language>(

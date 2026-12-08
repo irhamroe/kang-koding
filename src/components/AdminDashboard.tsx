@@ -247,6 +247,7 @@ const DEFAULT_EXAM_DRAFT: Omit<ExamPackage, 'id'> = {
   title: '',
   grade: 'Kelas XI',
   targetClasses: [],
+  targetStudents: [],
   durationMinutes: 45,
   active: true,
   description: '',
@@ -345,8 +346,11 @@ export default function AdminDashboard({
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examDraft, setExamDraft] = useState<Omit<ExamPackage, 'id'> | null>(null);
   const [customExamClassInput, setCustomExamClassInput] = useState('');
+  const [examStudentSearch, setExamStudentSearch] = useState('');
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [moduleDraft, setModuleDraft] = useState<Omit<LearningModule, 'id'> | null>(null);
+  const [moduleUnlockClassFilter, setModuleUnlockClassFilter] = useState('ALL');
+  const [moduleUnlockStudentSearch, setModuleUnlockStudentSearch] = useState('');
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [previewTarget, setPreviewTarget] = useState<StudentPreviewTarget | null>(null);
 
@@ -3796,6 +3800,137 @@ export default function AdminDashboard({
                       <span>Tambah Kelas</span>
                     </button>
                   </div>
+
+                  {/* Target Siswa Tertentu (Opsional) */}
+                  <div className="mt-4 border-t border-indigo-200/80 pt-3.5">
+                    {(() => {
+                      const selectedClassesNorm = (examDraft.targetClasses ?? []).map((c) =>
+                        c.trim().toLowerCase(),
+                      );
+                      const selectedStudents = examDraft.targetStudents ?? [];
+                      const selectedStudentsSet = new Set(
+                        selectedStudents.map((n) => n.trim().toLowerCase()),
+                      );
+                      const q = examStudentSearch.trim().toLowerCase();
+                      const candidateStudents = students.filter((s) => {
+                        if (
+                          selectedClassesNorm.length > 0 &&
+                          !selectedClassesNorm.includes(s.kelas.trim().toLowerCase())
+                        ) {
+                          return false;
+                        }
+                        if (!q) return true;
+                        return (
+                          s.nama.toLowerCase().includes(q) ||
+                          s.nis.toLowerCase().includes(q) ||
+                          s.kelas.toLowerCase().includes(q)
+                        );
+                      });
+                      return (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <label className="block text-xs font-bold text-indigo-950">
+                                Siswa Tertentu Saja (Opsional)
+                              </label>
+                              <p className="text-[11px] text-slate-600">
+                                Kosongkan agar semua siswa di kelas terpilih ikut ujian. Centang
+                                siswa tertentu jika hanya sebagian siswa yang ujian (siswa lain di
+                                kelas yang sama tetap mengerjakan modul).
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800 border border-indigo-200">
+                              {selectedStudents.length > 0
+                                ? `${selectedStudents.length} siswa dipilih`
+                                : 'Semua siswa di kelas tujuan'}
+                            </span>
+                          </div>
+
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              value={examStudentSearch}
+                              onChange={(e) => setExamStudentSearch(e.target.value)}
+                              placeholder="Cari nama / NISN siswa..."
+                              className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const merged = Array.from(
+                                  new Set([
+                                    ...selectedStudents,
+                                    ...candidateStudents.map((s) => s.nis),
+                                  ]),
+                                );
+                                setExamDraft({ ...examDraft, targetStudents: merged });
+                              }}
+                              className="h-8 rounded-lg border border-indigo-300 bg-white px-2.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                            >
+                              Pilih Semua ({candidateStudents.length})
+                            </button>
+                            {selectedStudents.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setExamDraft({ ...examDraft, targetStudents: [] })}
+                                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                Kosongkan
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-indigo-200/80 bg-white p-2">
+                            {candidateStudents.length === 0 ? (
+                              <p className="py-3 text-center text-xs text-slate-400">
+                                Tidak ada siswa yang cocok dengan filter kelas / pencarian.
+                              </p>
+                            ) : (
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                                {candidateStudents.map((st) => {
+                                  const checked = selectedStudentsSet.has(
+                                    st.nis.trim().toLowerCase(),
+                                  );
+                                  return (
+                                    <label
+                                      key={st.nis}
+                                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                                        checked
+                                          ? 'border-indigo-500 bg-indigo-50 text-indigo-950'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          const next = checked
+                                            ? selectedStudents.filter(
+                                                (n) =>
+                                                  n.trim().toLowerCase() !==
+                                                  st.nis.trim().toLowerCase(),
+                                              )
+                                            : [...selectedStudents, st.nis];
+                                          setExamDraft({ ...examDraft, targetStudents: next });
+                                        }}
+                                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                                      />
+                                      <span className="min-w-0 truncate font-medium">
+                                        {st.nama}
+                                      </span>
+                                      <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-500">
+                                        {st.kelas}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 <div>
@@ -4306,6 +4441,190 @@ export default function AdminDashboard({
                   </div>
                 </div>
 
+                {/* Buka Akses Modul Langsung (Bypass Urutan Modul) */}
+                <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-violet-950">
+                        Buka Akses Modul Langsung (Lewati Modul Sebelumnya)
+                      </label>
+                      <p className="text-[11px] text-slate-600">
+                        Kelas atau siswa yang dipilih di sini dapat langsung mengerjakan modul ini
+                        meskipun belum menyelesaikan modul sebelumnya.
+                      </p>
+                    </div>
+                    {((moduleDraft.unlockedClasses?.length ?? 0) > 0 ||
+                      (moduleDraft.unlockedStudents?.length ?? 0) > 0) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModuleDraft({
+                            ...moduleDraft,
+                            unlockedClasses: [],
+                            unlockedStudents: [],
+                          })
+                        }
+                        className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-50"
+                      >
+                        Reset ke Urutan Normal
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-700">
+                      Buka untuk Seluruh Siswa di Kelas:
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {Array.from(
+                        new Set([...classes, ...(moduleDraft.unlockedClasses ?? [])]),
+                      ).map((cls) => {
+                        const selected = (moduleDraft.unlockedClasses ?? []).includes(cls);
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() => {
+                              const current = moduleDraft.unlockedClasses ?? [];
+                              const next = selected
+                                ? current.filter((c) => c !== cls)
+                                : [...current, cls];
+                              setModuleDraft({ ...moduleDraft, unlockedClasses: next });
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                              selected
+                                ? 'border-violet-600 bg-violet-600 text-white'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {selected && <Check className="h-3 w-3" aria-hidden="true" />}
+                            <span>{cls}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-violet-200/70 pt-3">
+                    {(() => {
+                      const unlockedStudents = moduleDraft.unlockedStudents ?? [];
+                      const unlockedSet = new Set(
+                        unlockedStudents.map((n) => n.trim().toLowerCase()),
+                      );
+                      const q = moduleUnlockStudentSearch.trim().toLowerCase();
+                      const filtered = students.filter((s) => {
+                        if (
+                          moduleUnlockClassFilter !== 'ALL' &&
+                          s.kelas.trim().toLowerCase() !==
+                            moduleUnlockClassFilter.trim().toLowerCase()
+                        ) {
+                          return false;
+                        }
+                        if (!q) return true;
+                        return (
+                          s.nama.toLowerCase().includes(q) ||
+                          s.nis.toLowerCase().includes(q) ||
+                          s.kelas.toLowerCase().includes(q)
+                        );
+                      });
+                      return (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-slate-700">
+                              Buka untuk Siswa Tertentu ({unlockedStudents.length} dipilih):
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={moduleUnlockClassFilter}
+                                onChange={(e) => setModuleUnlockClassFilter(e.target.value)}
+                                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+                              >
+                                <option value="ALL">Semua Kelas</option>
+                                {classes.map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                value={moduleUnlockStudentSearch}
+                                onChange={(e) => setModuleUnlockStudentSearch(e.target.value)}
+                                placeholder="Cari nama / NISN..."
+                                className="h-8 w-44 rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const merged = Array.from(
+                                    new Set([
+                                      ...unlockedStudents,
+                                      ...filtered.map((s) => s.nis),
+                                    ]),
+                                  );
+                                  setModuleDraft({ ...moduleDraft, unlockedStudents: merged });
+                                }}
+                                className="h-8 rounded-lg border border-violet-300 bg-white px-2.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-50"
+                              >
+                                Pilih Semua ({filtered.length})
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-violet-200/80 bg-white p-2">
+                            {filtered.length === 0 ? (
+                              <p className="py-3 text-center text-xs text-slate-400">
+                                Tidak ada siswa yang cocok.
+                              </p>
+                            ) : (
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                                {filtered.map((st) => {
+                                  const checked = unlockedSet.has(st.nis.trim().toLowerCase());
+                                  return (
+                                    <label
+                                      key={st.nis}
+                                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                                        checked
+                                          ? 'border-violet-500 bg-violet-50 text-violet-950'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          const next = checked
+                                            ? unlockedStudents.filter(
+                                                (n) =>
+                                                  n.trim().toLowerCase() !==
+                                                  st.nis.trim().toLowerCase(),
+                                              )
+                                            : [...unlockedStudents, st.nis];
+                                          setModuleDraft({
+                                            ...moduleDraft,
+                                            unlockedStudents: next,
+                                          });
+                                        }}
+                                        className="h-3.5 w-3.5 rounded border-slate-300 text-violet-600"
+                                      />
+                                      <span className="min-w-0 truncate font-medium">
+                                        {st.nama}
+                                      </span>
+                                      <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-500">
+                                        {st.kelas}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
                   <button
                     type="button"
@@ -4367,6 +4686,11 @@ export default function AdminDashboard({
                         ) : (
                           <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                             Semua Kelas
+                          </span>
+                        )}
+                        {pkg.targetStudents && pkg.targetStudents.length > 0 && (
+                          <span className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                            Khusus {pkg.targetStudents.length} Siswa Tertentu
                           </span>
                         )}
                       </div>
@@ -4455,6 +4779,27 @@ export default function AdminDashboard({
                         </div>
                         <h3 className="mt-1 text-base font-semibold text-slate-900">{mod.title}</h3>
                         <p className="mt-1 text-sm text-slate-600">{mod.description}</p>
+                        {((mod.unlockedClasses && mod.unlockedClasses.length > 0) ||
+                          (mod.unlockedStudents && mod.unlockedStudents.length > 0)) && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-violet-700">
+                              Dibuka langsung:
+                            </span>
+                            {(mod.unlockedClasses ?? []).map((cls) => (
+                              <span
+                                key={cls}
+                                className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700"
+                              >
+                                Kelas {cls}
+                              </span>
+                            ))}
+                            {mod.unlockedStudents && mod.unlockedStudents.length > 0 && (
+                              <span className="inline-flex items-center rounded-md border border-fuchsia-200 bg-fuchsia-50 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700">
+                                {mod.unlockedStudents.length} Siswa Tertentu
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">

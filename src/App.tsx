@@ -217,9 +217,16 @@ export default function App() {
   const isStudentExamMode = (() => {
     if (authSession?.role !== 'student') return false;
     const studentKelas = (authSession.kelas ?? '').trim().toLowerCase();
+    const studentNis = (authSession.nis ?? '').trim().toLowerCase();
     const activeExams = examPackages.filter((p) => p.active !== false);
     if (activeExams.length === 0) return false;
     return activeExams.some((p) => {
+      const targetStudents = Array.isArray(p.targetStudents)
+        ? p.targetStudents.map((n) => n.trim().toLowerCase()).filter(Boolean)
+        : [];
+      if (targetStudents.length > 0) {
+        return studentNis.length > 0 && targetStudents.includes(studentNis);
+      }
       const targets = Array.isArray(p.targetClasses)
         ? p.targetClasses.map((c) => c.trim().toLowerCase()).filter(Boolean)
         : [];
