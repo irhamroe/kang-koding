@@ -314,6 +314,7 @@ export default function AdminDashboard({
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
+    blockClipboardInModules: true,
     allowDebugInExam: true,
     showExamResultDirectly: true,
   });
@@ -6443,7 +6444,21 @@ export default function AdminDashboard({
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
                     />
                     <span>
-                      <strong>Blokir Copy-Paste & Klik Kanan saat Ujian:</strong> Mencegah penyalinan kode dari luar selama sesi ujian berlangsung.
+                      <strong>Blokir Copy-Paste &amp; Klik Kanan saat Ujian:</strong> Mencegah penyalinan kode dari luar selama sesi ujian berlangsung.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-3 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={settings.blockClipboardInModules !== false}
+                      onChange={(e) =>
+                        setSettings({ ...settings, blockClipboardInModules: e.target.checked })
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <span>
+                      <strong>Blokir Copy-Paste &amp; Klik Kanan di Modul Latihan Siswa:</strong> Mencegah siswa menempel (paste) atau menyalin kode di editor saat mengerjakan modul belajar.
                     </span>
                   </label>
 

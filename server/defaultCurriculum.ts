@@ -10,6 +10,7 @@ export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
   autoFullscreen: true,
   strictTabSwitch: true,
   blockClipboard: true,
+  blockClipboardInModules: true,
   allowDebugInExam: true,
   showExamResultDirectly: true,
 };

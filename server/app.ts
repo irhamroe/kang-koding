@@ -1776,6 +1776,7 @@ export async function createApiApp(): Promise<express.Express> {
       autoFullscreen: req.body?.autoFullscreen,
       strictTabSwitch: req.body?.strictTabSwitch,
       blockClipboard: req.body?.blockClipboard,
+      blockClipboardInModules: req.body?.blockClipboardInModules,
       allowDebugInExam: req.body?.allowDebugInExam,
       showExamResultDirectly: req.body?.showExamResultDirectly,
       geminiApiKey: typeof req.body?.geminiApiKey === 'string' ? req.body.geminiApiKey : undefined,

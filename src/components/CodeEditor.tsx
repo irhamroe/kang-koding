@@ -400,7 +400,13 @@ export default function CodeEditor({
           onCopy={(e) => {
             if (blockClipboard) {
               e.preventDefault();
-              onClipboardViolation?.('Percobaan menyalin kode (Copy) saat ujian');
+              onClipboardViolation?.('Percobaan menyalin kode (Copy) diblokir');
+            }
+          }}
+          onCut={(e) => {
+            if (blockClipboard) {
+              e.preventDefault();
+              onClipboardViolation?.('Percobaan memotong kode (Cut) diblokir');
             }
           }}
           onContextMenu={(e) => {

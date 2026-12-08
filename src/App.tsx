@@ -113,6 +113,7 @@ export default function App() {
     autoFullscreen: true,
     strictTabSwitch: true,
     blockClipboard: true,
+    blockClipboardInModules: true,
     allowDebugInExam: true,
   });
 
@@ -644,6 +645,7 @@ export default function App() {
             authSession={authSession}
             modules={learningModules}
             initialModuleId={learnModuleId}
+            blockClipboardInModules={examSettings.blockClipboardInModules !== false}
           />
         ) : authSession.role === 'student' && isStudentExamMode ? (
           <ExamSessionView

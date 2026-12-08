@@ -1323,6 +1323,10 @@ export function updateExamSettings(
       typeof partial.blockClipboard === 'boolean'
         ? partial.blockClipboard
         : store.examSettings.blockClipboard,
+    blockClipboardInModules:
+      typeof partial.blockClipboardInModules === 'boolean'
+        ? partial.blockClipboardInModules
+        : store.examSettings.blockClipboardInModules !== false,
     allowDebugInExam:
       typeof partial.allowDebugInExam === 'boolean'
         ? partial.allowDebugInExam

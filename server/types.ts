@@ -164,6 +164,7 @@ export interface ExamSettings {
   autoFullscreen: boolean;
   strictTabSwitch: boolean;
   blockClipboard: boolean;
+  blockClipboardInModules?: boolean;
   allowDebugInExam: boolean;
   showExamResultDirectly?: boolean;
   geminiApiKey?: string;

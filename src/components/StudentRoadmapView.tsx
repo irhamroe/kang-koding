@@ -44,6 +44,7 @@ interface StudentRoadmapViewProps {
   authSession: AuthSession;
   modules: LearningModule[];
   initialModuleId?: string;
+  blockClipboardInModules?: boolean;
 }
 
 interface OutputSegment {
@@ -147,6 +148,7 @@ export default function StudentRoadmapView({
   authSession,
   modules,
   initialModuleId,
+  blockClipboardInModules = true,
 }: StudentRoadmapViewProps) {
   const studentNis = authSession.nis?.trim() || authSession.nama.trim();
 
@@ -174,6 +176,19 @@ export default function StudentRoadmapView({
   const [showSubmitConfirm, setShowSubmitConfirm] = useState<boolean>(false);
   const [testRunResult, setTestRunResult] = useState<RunResult | null>(null);
   const [justUnlockedTitle, setJustUnlockedTitle] = useState<string | null>(null);
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const clipboardNoticeTimerRef = useRef<number | null>(null);
+
+  const handleModuleClipboardBlocked = useCallback(() => {
+    setClipboardNotice('Copy-paste dan klik kanan dinonaktifkan oleh guru pada modul ini. Silakan ketik kode secara mandiri.');
+    if (clipboardNoticeTimerRef.current !== null) {
+      window.clearTimeout(clipboardNoticeTimerRef.current);
+    }
+    clipboardNoticeTimerRef.current = window.setTimeout(() => {
+      setClipboardNotice(null);
+      clipboardNoticeTimerRef.current = null;
+    }, 3500);
+  }, []);
 
   const sessionIdRef = useRef<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -1219,6 +1234,13 @@ export default function StudentRoadmapView({
                 </div>
               </div>
 
+              {clipboardNotice && (
+                <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-950/60 px-4 py-2 text-xs font-medium text-amber-200">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                  <span>{clipboardNotice}</span>
+                </div>
+              )}
+
               <div className="h-[340px] sm:h-[380px]">
                 <CodeEditor
                   code={code}
@@ -1227,7 +1249,8 @@ export default function StudentRoadmapView({
                   breakpoints={[]}
                   activeDebugLine={null}
                   editorTheme="dark"
-                  blockClipboard={false}
+                  blockClipboard={blockClipboardInModules}
+                  onClipboardViolation={handleModuleClipboardBlocked}
                   onChange={handleCodeChange}
                   onToggleBreakpoint={() => {}}
                 />
