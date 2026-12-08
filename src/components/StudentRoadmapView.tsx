@@ -912,7 +912,7 @@ export default function StudentRoadmapView({
           ? testResults
               .map(
                 (t) =>
-                  `[${t.passed ? 'LULUS' : 'CATATAN'}] ${t.label}: ${t.actualOutput || t.error || '(tanpa output)'}`,
+                  `[${t.passed ? 'SELESAI' : 'CATATAN'}] ${t.label}: ${t.actualOutput || t.error || '(tanpa output)'}`,
               )
               .join('\n')
           : result?.stdout || result?.stderr || result?.compileError || existingTerminalOutput) ||
@@ -1231,7 +1231,7 @@ export default function StudentRoadmapView({
                 <h2 className="text-sm font-bold text-emerald-950">
                   {justUnlockedTitle === 'SEMUA_SELESAI'
                     ? 'Selamat! Semua Materi Roadmap Python Telah Diselesaikan!'
-                    : `Hebat! Tugas Lulus & "${justUnlockedTitle}" Kini Terbuka!`}
+                    : `Hebat! Tugas Selesai & "${justUnlockedTitle}" Kini Terbuka!`}
                 </h2>
                 <p className="mt-0.5 text-xs text-emerald-800">
                   {justUnlockedTitle === 'SEMUA_SELESAI'
@@ -1527,7 +1527,7 @@ export default function StudentRoadmapView({
                                   : 'bg-rose-500/20 text-rose-300'
                               }`}
                             >
-                              {tr.passed ? 'LULUS' : 'GAGAL'}
+                              {tr.passed ? 'SELESAI' : 'GAGAL'}
                             </span>
                           </div>
                           {!tr.passed && (
