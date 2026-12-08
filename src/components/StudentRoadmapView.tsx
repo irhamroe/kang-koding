@@ -1412,17 +1412,6 @@ export default function StudentRoadmapView({
                     <span>Reset Template</span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={isSavingDraft}
-                    onClick={() => void handleSaveDraft(false)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-500/50 bg-indigo-600/20 px-3 text-xs font-semibold text-indigo-200 hover:bg-indigo-600/35 disabled:opacity-60"
-                    title="Simpan kode sementara agar dapat dilanjutkan di lain waktu"
-                  >
-                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan'}</span>
-                  </button>
-
                   {runStatus === 'running' || runStatus === 'waiting_input' ? (
                     <button
                       type="button"
@@ -1627,6 +1616,33 @@ export default function StudentRoadmapView({
                       </span>
                     </div>
                   )}
+              </div>
+            </div>
+
+            {/* Bottom Compiler Action Bar: Simpan & Simpan & Keluar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+              <p className="text-xs text-slate-600">
+                Ingin melanjutkan tugas di lain waktu? Simpan progres agar kode tidak hilang.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSavingDraft}
+                  onClick={() => void handleSaveDraft(false)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-4 text-xs font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingDraft}
+                  onClick={() => void handleSaveDraft(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 disabled:opacity-60"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan & Keluar'}</span>
+                </button>
               </div>
             </div>
           </section>
