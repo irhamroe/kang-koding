@@ -33,8 +33,8 @@ interface AiGradingPanelProps {
 }
 
 export default function AiGradingPanel({
-  title = 'Rekomendasi Nilai AI',
-  description = 'Minta AI mengoreksi kode siswa dan merekomendasikan nilai berdasarkan ketentuan soal. Rekomendasi tidak otomatis tersimpan — Anda tetap menentukan nilai akhir.',
+  title = 'Rekomendasi Nilai',
+  description = 'Koreksi kode siswa secara otomatis dan dapatkan rekomendasi nilai berdasarkan ketentuan soal. Rekomendasi tidak otomatis tersimpan — Anda tetap menentukan nilai akhir.',
   kkm,
   loading,
   error,
@@ -65,7 +65,7 @@ export default function AiGradingPanel({
           ) : (
             <>
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{recommendation ? 'Ulangi Analisis AI' : 'Analisis dengan AI'}</span>
+              <span>{recommendation ? 'Ulangi Analisis' : 'Analisis Kode'}</span>
             </>
           )}
         </button>
@@ -106,7 +106,7 @@ export default function AiGradingPanel({
               {recommendation.score >= kkm ? 'Tuntas (≥ KKM)' : 'Belum Tuntas (< KKM)'}
             </span>
             <span className="font-mono text-[10px] text-slate-400">
-              {recommendation.mode === 'gemini' ? 'Gemini AI' : 'Rubrik Otomatis'} · {recommendation.model}
+              {recommendation.mode === 'gemini' ? 'Evaluasi Otomatis' : 'Rubrik Otomatis'}
             </span>
             <button
               type="button"

@@ -4947,8 +4947,8 @@ export default function AdminDashboard({
                       )}
 
                       <AiGradingPanel
-                        title={`Rekomendasi Nilai AI — ${selectedMod.title}`}
-                        description="AI akan memeriksa kode tugas roadmap terhadap tujuan soal, petunjuk, dan kasus uji modul ini."
+                        title={`Rekomendasi Nilai — ${selectedMod.title}`}
+                        description="Sistem akan memeriksa kode tugas roadmap terhadap tujuan soal, petunjuk, dan kasus uji modul ini."
                         kkm={settings.kkm}
                         loading={roadmapAiLoading}
                         error={roadmapAiError}
@@ -5753,8 +5753,8 @@ export default function AdminDashboard({
                     </pre>
 
                     <AiGradingPanel
-                      title="Rekomendasi Nilai AI (Ujian)"
-                      description="Minta AI menilai kode jawaban ujian siswa berdasarkan deskripsi, instruksi, dan kasus uji paket soal terkait."
+                      title="Rekomendasi Nilai (Ujian)"
+                      description="Periksa kode jawaban ujian siswa berdasarkan deskripsi, instruksi, dan kasus uji paket soal terkait."
                       kkm={settings.kkm}
                       loading={examAiLoading}
                       error={examAiError}
@@ -6930,8 +6930,8 @@ export default function AdminDashboard({
 
                 {/* 3B. Rekomendasi Nilai AI */}
                 <AiGradingPanel
-                  title="Rekomendasi Nilai AI"
-                  description="Minta AI mengoreksi kode siswa dan merekomendasikan nilai berdasarkan ketentuan soal. Rekomendasi tidak otomatis tersimpan — Anda tetap menentukan nilai akhir."
+                  title="Rekomendasi Nilai"
+                  description="Koreksi kode siswa dan dapatkan rekomendasi nilai berdasarkan ketentuan soal. Rekomendasi tidak otomatis tersimpan — Anda tetap menentukan nilai akhir."
                   kkm={settings.kkm}
                   loading={aiGradeLoading}
                   error={aiGradeError}
