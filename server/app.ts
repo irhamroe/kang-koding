@@ -58,6 +58,7 @@ import {
   resetStudentModules,
   resetAllStudentExamSessions,
   saveStudentExamProgressFast,
+  saveStudentModuleDraftFast,
   saveSubmissionAiGrade,
   setupInitialTeacherPasscode,
   subscribeStoreChanges,
@@ -194,6 +195,7 @@ export async function createApiApp(): Promise<express.Express> {
         !req.path.startsWith('/api/compile/') &&
         !req.path.startsWith('/api/presence/') &&
         req.path !== '/api/exam/sync-state' &&
+        req.path !== '/api/learning/draft' &&
         req.path !== '/api/sync/stream';
       if (needsStore) {
         // Request baca (GET) memakai cache hangat hingga 8 detik agar tidak mengunduh seluruh DB di setiap polling;
@@ -925,6 +927,23 @@ export async function createApiApp(): Promise<express.Express> {
       found: Boolean(student),
       completedModules: resolveEffectiveCompletedModules(student, validModuleIds),
       moduleSubmissions: student?.moduleSubmissions ?? {},
+      moduleDrafts: student?.moduleDrafts ?? {},
+    });
+  });
+
+  app.post('/api/learning/draft', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
+    const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    if (!nis || !moduleId) {
+      res.status(400).json({ error: 'NISN siswa dan ID modul wajib diisi.' });
+      return;
+    }
+    const result = await saveStudentModuleDraftFast(nis, moduleId, code);
+    res.json({
+      ok: Boolean(result.student),
+      savedAt: result.savedAt,
     });
   });
 

@@ -464,6 +464,9 @@ export default function App() {
       setAdminToken(null);
       setLearnModuleId(undefined);
       setActiveView('learn');
+      if (examSettings.autoFullscreen !== false) {
+        void requestFullscreen();
+      }
     }
   };
 
@@ -645,6 +648,8 @@ export default function App() {
             authSession={authSession}
             modules={learningModules}
             initialModuleId={learnModuleId}
+            isFullscreen={isFullscreen}
+            onRequestFullscreen={requestFullscreen}
             blockClipboardInModules={examSettings.blockClipboardInModules !== false}
           />
         ) : authSession.role === 'student' && isStudentExamMode ? (

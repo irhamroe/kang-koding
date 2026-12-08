@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -12,8 +13,10 @@ import {
   Code2,
   Lightbulb,
   Lock,
+  Maximize2,
   Play,
   RotateCcw,
+  Save,
   Sparkles,
   Square,
   Terminal,
@@ -28,6 +31,7 @@ import type {
   TestCaseResult,
   UiPreviewPayload,
 } from '../types';
+import { playViolationAlertSound } from '../utils/alertSound';
 import {
   startBrowserPythonInteractive,
   type BrowserPythonController,
@@ -44,6 +48,8 @@ interface StudentRoadmapViewProps {
   authSession: AuthSession;
   modules: LearningModule[];
   initialModuleId?: string;
+  isFullscreen?: boolean;
+  onRequestFullscreen?: () => Promise<boolean>;
   blockClipboardInModules?: boolean;
 }
 
@@ -148,12 +154,17 @@ export default function StudentRoadmapView({
   authSession,
   modules,
   initialModuleId,
+  isFullscreen = false,
+  onRequestFullscreen,
   blockClipboardInModules = true,
 }: StudentRoadmapViewProps) {
   const studentNis = authSession.nis?.trim() || authSession.nama.trim();
 
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [serverModuleCodes, setServerModuleCodes] = useState<Record<string, string>>({});
+  const [serverModuleDrafts, setServerModuleDrafts] = useState<
+    Record<string, { code: string; savedAt: string }>
+  >({});
 
   const [activeModuleId, setActiveModuleId] = useState<string | null>(initialModuleId ?? null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
@@ -177,7 +188,18 @@ export default function StudentRoadmapView({
   const [testRunResult, setTestRunResult] = useState<RunResult | null>(null);
   const [justUnlockedTitle, setJustUnlockedTitle] = useState<string | null>(null);
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [isSavingDraft, setIsSavingDraft] = useState<boolean>(false);
+  const [draftSavedNotice, setDraftSavedNotice] = useState<string | null>(null);
+  const [moduleFocusWarning, setModuleFocusWarning] = useState<{
+    label: string;
+    detail: string;
+    needsFullscreen: boolean;
+  } | null>(null);
   const clipboardNoticeTimerRef = useRef<number | null>(null);
+  const draftNoticeTimerRef = useRef<number | null>(null);
+  const moduleArmedRef = useRef<boolean>(false);
+  const intentionalExitRef = useRef<boolean>(false);
+  const lastModuleWarningAtRef = useRef<number>(0);
 
   const handleModuleClipboardBlocked = useCallback(() => {
     setClipboardNotice('Copy-paste dan klik kanan dinonaktifkan oleh guru pada modul ini. Silakan ketik kode secara mandiri.');
@@ -210,6 +232,7 @@ export default function StudentRoadmapView({
         found?: boolean;
         completedModules?: string[];
         moduleSubmissions?: Record<string, { code?: string }>;
+        moduleDrafts?: Record<string, { code?: string; savedAt?: string }>;
       };
       if (!Array.isArray(data.completedModules)) return;
       if (data.found === false) return;
@@ -222,6 +245,18 @@ export default function StudentRoadmapView({
           }
         }
         setServerModuleCodes(nextCodes);
+      }
+      if (data.moduleDrafts && typeof data.moduleDrafts === 'object') {
+        const nextDrafts: Record<string, { code: string; savedAt: string }> = {};
+        for (const [modId, draft] of Object.entries(data.moduleDrafts)) {
+          if (draft && typeof draft.code === 'string' && draft.code.trim()) {
+            nextDrafts[modId] = {
+              code: draft.code,
+              savedAt: typeof draft.savedAt === 'string' ? draft.savedAt : new Date().toISOString(),
+            };
+          }
+        }
+        setServerModuleDrafts(nextDrafts);
       }
     } catch {
       // Keep current online state if temporarily offline
@@ -359,10 +394,152 @@ export default function StudentRoadmapView({
     setRunStatus('idle');
     setTestRunResult(null);
 
+    const savedDraft = serverModuleDrafts[modId]?.code || '';
     const savedCode = serverModuleCodes[modId] || '';
-    setCode(savedCode || target.module.starterCode.python || '');
+    setCode(savedDraft || savedCode || target.module.starterCode.python || '');
+    setDraftSavedNotice(
+      savedDraft ? 'Draf kode terakhir berhasil dipulihkan. Anda dapat melanjutkan pengerjaan.' : null,
+    );
+    setModuleFocusWarning(null);
+    intentionalExitRef.current = false;
     setActiveModuleId(modId);
+    if (!isFullscreen && onRequestFullscreen) {
+      void onRequestFullscreen();
+    }
   };
+
+  const saveCurrentDraftToServer = useCallback(
+    async (modId: string, sourceCode: string): Promise<boolean> => {
+      if (!studentNis || !modId) return false;
+      try {
+        const resp = await fetch('/api/learning/draft', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            nis: studentNis,
+            moduleId: modId,
+            code: sourceCode,
+          }),
+        });
+        if (!resp.ok) return false;
+        const data = (await resp.json().catch(() => ({}))) as { savedAt?: string };
+        const savedAt = data.savedAt || new Date().toISOString();
+        setServerModuleDrafts((prev) => ({
+          ...prev,
+          [modId]: { code: sourceCode, savedAt },
+        }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [studentNis],
+  );
+
+  const handleSaveDraft = async (exitToRoadmap = false) => {
+    if (!activeEntry || isSavingDraft) return;
+    setIsSavingDraft(true);
+    try {
+      const ok = await saveCurrentDraftToServer(activeEntry.module.id, code);
+      if (exitToRoadmap) {
+        intentionalExitRef.current = true;
+        setModuleFocusWarning(null);
+        await closeStream(true);
+        setActiveModuleId(null);
+        return;
+      }
+      setDraftSavedNotice(
+        ok
+          ? 'Progres kode berhasil disimpan ke server. Anda dapat keluar dan melanjutkan lagi nanti.'
+          : 'Gagal menyimpan progres ke server. Periksa koneksi internet Anda.',
+      );
+      if (draftNoticeTimerRef.current !== null) {
+        window.clearTimeout(draftNoticeTimerRef.current);
+      }
+      draftNoticeTimerRef.current = window.setTimeout(() => {
+        setDraftSavedNotice(null);
+        draftNoticeTimerRef.current = null;
+      }, 4500);
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  // Peringatan saat siswa sedang mengerjakan modul tetapi keluar dari layar penuh atau berpindah tab
+  useEffect(() => {
+    if (!activeEntry || authSession.role !== 'student') {
+      moduleArmedRef.current = false;
+      setModuleFocusWarning(null);
+      return;
+    }
+
+    const armTimer = window.setTimeout(() => {
+      moduleArmedRef.current = true;
+    }, 1000);
+
+    const triggerModuleWarning = (
+      label: string,
+      detail: string,
+      needsFullscreen: boolean,
+    ) => {
+      if (!moduleArmedRef.current || intentionalExitRef.current) return;
+      const now = Date.now();
+      if (now - lastModuleWarningAtRef.current < 800) return;
+      lastModuleWarningAtRef.current = now;
+
+      playViolationAlertSound();
+      setModuleFocusWarning({ label, detail, needsFullscreen });
+
+      void fetch('/api/exam/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          nis: studentNis,
+          nama: authSession.nama,
+          kelas: authSession.kelas ?? '-',
+          aktivitas: `Peringatan Modul: ${label}`,
+          tingkat: 'warning',
+          detail: `${detail} (Modul: ${activeEntry.module.title})`,
+        }),
+      }).catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        triggerModuleWarning(
+          'Pindah Tab / Aplikasi',
+          'Anda terdeteksi berpindah tab atau keluar dari jendela browser saat sedang mengerjakan modul.',
+          false,
+        );
+      }
+    };
+
+    const handleFsChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const inFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+      if (!inFs) {
+        triggerModuleWarning(
+          'Keluar dari Layar Penuh',
+          'Anda keluar dari mode layar penuh saat sedang mengerjakan modul latihan.',
+          true,
+        );
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+
+    return () => {
+      window.clearTimeout(armTimer);
+      moduleArmedRef.current = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+    };
+  }, [activeEntry, authSession.role, authSession.nama, authSession.kelas, studentNis]);
 
   const handleCodeChange = (nextCode: string) => {
     setCode(nextCode);
@@ -810,6 +987,25 @@ export default function StudentRoadmapView({
             </div>
           </section>
 
+          {!isFullscreen && onRequestFullscreen && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
+              <div className="flex items-center gap-2.5">
+                <Maximize2 className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
+                <span>
+                  <strong>Mode Layar Penuh disarankan</strong> selama belajar dan mengerjakan modul agar tetap fokus.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onRequestFullscreen()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Aktifkan Layar Penuh</span>
+              </button>
+            </div>
+          )}
+
           {lockedNotice && (
             <div
               role="alert"
@@ -896,6 +1092,12 @@ export default function StudentRoadmapView({
                                   Terkunci
                                 </span>
                               )}
+                              {!completed && Boolean(serverModuleDrafts[mod.id]?.code) && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                  <Save className="h-3 w-3" aria-hidden="true" />
+                                  Draf Tersimpan
+                                </span>
+                              )}
                             </div>
 
                             <h3 className="mt-2 text-base font-bold text-slate-900">{mod.title}</h3>
@@ -976,14 +1178,12 @@ export default function StudentRoadmapView({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={async () => {
-                await closeStream(true);
-                setActiveModuleId(null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              disabled={isSavingDraft}
+              onClick={() => void handleSaveDraft(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kembali ke Roadmap</span>
+              <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan & Keluar'}</span>
             </button>
             <div>
               <p className="text-[11px] font-bold tracking-wider text-blue-700 uppercase">
@@ -996,6 +1196,16 @@ export default function StudentRoadmapView({
           </div>
 
           <div className="flex items-center gap-2">
+            {!isFullscreen && onRequestFullscreen && (
+              <button
+                type="button"
+                onClick={() => void onRequestFullscreen()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Layar Penuh</span>
+              </button>
+            )}
             {activeEntry.completed ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1202,6 +1412,17 @@ export default function StudentRoadmapView({
                     <span>Reset Template</span>
                   </button>
 
+                  <button
+                    type="button"
+                    disabled={isSavingDraft}
+                    onClick={() => void handleSaveDraft(false)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-500/50 bg-indigo-600/20 px-3 text-xs font-semibold text-indigo-200 hover:bg-indigo-600/35 disabled:opacity-60"
+                    title="Simpan kode sementara agar dapat dilanjutkan di lain waktu"
+                  >
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan'}</span>
+                  </button>
+
                   {runStatus === 'running' || runStatus === 'waiting_input' ? (
                     <button
                       type="button"
@@ -1233,6 +1454,13 @@ export default function StudentRoadmapView({
                   </button>
                 </div>
               </div>
+
+              {draftSavedNotice && (
+                <div className="flex items-center gap-2 border-b border-emerald-500/30 bg-emerald-950/60 px-4 py-2 text-xs font-medium text-emerald-200">
+                  <Save className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span>{draftSavedNotice}</span>
+                </div>
+              )}
 
               {clipboardNotice && (
                 <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-950/60 px-4 py-2 text-xs font-medium text-amber-200">
@@ -1404,6 +1632,65 @@ export default function StudentRoadmapView({
           </section>
         </div>
       </div>
+
+      {/* Modal Peringatan Keluar Layar Penuh / Pindah Tab saat Mengerjakan Modul */}
+      {moduleFocusWarning && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="roadmap-focus-warning-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="roadmap-focus-warning-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Peringatan: {moduleFocusWarning.label}
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                  {moduleFocusWarning.detail}
+                </p>
+                <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  Tetap berada dalam mode layar penuh selama mengerjakan modul. Jika ingin berhenti
+                  sejenak dan melanjutkan di lain waktu, gunakan tombol{' '}
+                  <strong>Simpan &amp; Keluar</strong> agar kode Anda tidak hilang.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isSavingDraft}
+                onClick={() => void handleSaveDraft(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isSavingDraft ? 'Menyimpan...' : 'Simpan & Keluar'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (onRequestFullscreen && (!isFullscreen || moduleFocusWarning.needsFullscreen)) {
+                    await onRequestFullscreen();
+                  }
+                  setModuleFocusWarning(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Kembali ke Layar Penuh &amp; Lanjut</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Alert Konfirmasi Kumpulkan Tugas */}
       {showSubmitConfirm && (

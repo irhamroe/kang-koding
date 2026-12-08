@@ -32,6 +32,7 @@ export interface StudentRecord {
   completedModules?: string[];
   moduleGrades?: Record<string, number>;
   moduleSubmissions?: Record<string, RoadmapModuleSubmission>;
+  moduleDrafts?: Record<string, { code: string; savedAt: string }>;
 }
 
 export interface ActivityLogEntry {

@@ -735,15 +735,93 @@ export function markStudentModuleCompleted(
     return { completedModules: prev, student: existing };
   }
 
+  const nextDrafts = { ...(existing.moduleDrafts ?? {}) };
+  delete nextDrafts[cleanMod];
+
   const updated: StudentRecord = {
     ...existing,
     completedModules: nextCompleted,
     moduleSubmissions: nextSubmissions,
+    moduleDrafts: nextDrafts,
   };
   store.students[idx] = updated;
   persistStore(store);
   syncStudentToFirestore(updated);
   return { completedModules: nextCompleted, student: updated };
+}
+
+export function saveStudentModuleDraft(
+  nis: string,
+  moduleId: string,
+  code: string,
+): { savedAt: string; student: StudentRecord | null } {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const cleanMod = moduleId.trim().slice(0, 120);
+  const savedAt = new Date().toISOString();
+  if (!cleanNis || !cleanMod) {
+    return { savedAt, student: null };
+  }
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) {
+    return { savedAt, student: null };
+  }
+  const existing = store.students[idx];
+  const nextDrafts = {
+    ...(existing.moduleDrafts ?? {}),
+    [cleanMod]: {
+      code: code.slice(0, 50_000),
+      savedAt,
+    },
+  };
+  const updated: StudentRecord = {
+    ...existing,
+    moduleDrafts: nextDrafts,
+  };
+  store.students[idx] = updated;
+  persistStore(store);
+  syncStudentToFirestore(updated);
+  return { savedAt, student: updated };
+}
+
+export async function saveStudentModuleDraftFast(
+  nis: string,
+  moduleId: string,
+  code: string,
+): Promise<{ savedAt: string; student: StudentRecord | null }> {
+  if (!process.env.VERCEL || getFirebaseStatus().mode === 'local-json') {
+    return saveStudentModuleDraft(nis, moduleId, code);
+  }
+  const cleanMod = moduleId.trim().slice(0, 120);
+  const savedAt = new Date().toISOString();
+  if (!nis.trim() || !cleanMod) {
+    return { savedAt, student: null };
+  }
+  const existing = await readSingleStudentFromFirebase(nis);
+  if (!existing) {
+    return saveStudentModuleDraft(nis, moduleId, code);
+  }
+  const nextDrafts = {
+    ...(existing.moduleDrafts ?? {}),
+    [cleanMod]: {
+      code: code.slice(0, 50_000),
+      savedAt,
+    },
+  };
+  const updated: StudentRecord = {
+    ...existing,
+    moduleDrafts: nextDrafts,
+  };
+  patchStudentFieldsInFirebase(existing.nis, { moduleDrafts: nextDrafts });
+  if (cache) {
+    const idx = cache.students.findIndex(
+      (s) => s.nis.trim().toLowerCase() === existing.nis.trim().toLowerCase(),
+    );
+    if (idx >= 0) {
+      cache.students[idx] = updated;
+    }
+  }
+  return { savedAt, student: updated };
 }
 
 export function unmarkStudentModuleCompleted(
@@ -851,6 +929,7 @@ export function resetStudentModules(nis: string): { completedModules: string[]; 
     completedModules: [],
     moduleGrades: {},
     moduleSubmissions: {},
+    moduleDrafts: {},
   };
   store.students[idx] = updated;
   persistStore(store);
