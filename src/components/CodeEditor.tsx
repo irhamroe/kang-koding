@@ -384,6 +384,13 @@ export default function CodeEditor({
           autoCorrect="off"
           aria-label={`Editor kode ${language === 'python' ? 'Python' : 'C++'}`}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={() => {
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              window.setTimeout(() => {
+                textareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 260);
+            }
+          }}
           onScroll={handleScroll}
           onKeyDown={handleKeyDown}
           onPaste={(e) => {
@@ -416,7 +423,7 @@ export default function CodeEditor({
             }
           }}
           style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
-          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto overscroll-contain bg-transparent px-4 pt-3 pb-40 lg:pb-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
+          className={`code-input ide-scroll relative z-10 h-full w-full resize-none overflow-auto overscroll-auto bg-transparent px-4 pt-3 pb-40 lg:pb-3 font-mono ${fontClass} leading-6 text-transparent outline-none whitespace-pre ${
             isDark ? 'caret-sky-300' : 'caret-blue-700'
           }`}
         />

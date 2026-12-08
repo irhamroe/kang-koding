@@ -1171,7 +1171,7 @@ export default function StudentRoadmapView({
     activeMod.description;
 
   return (
-    <div className="min-h-[calc(100dvh-64px)] w-full bg-[#F8FAFC] p-3 text-slate-900 sm:p-5">
+    <div className="min-h-[calc(100dvh-64px)] w-full bg-[#F8FAFC] p-3 pb-[45vh] text-slate-900 sm:p-5 sm:pb-[45vh] lg:pb-5">
       <div className="mx-auto max-w-[1440px] space-y-4">
         {/* Top Module Navigation Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
@@ -1458,7 +1458,7 @@ export default function StudentRoadmapView({
                 </div>
               )}
 
-              <div className="h-[340px] sm:h-[380px]">
+              <div className="h-[46dvh] min-h-[240px] max-h-[380px] lg:h-[380px]">
                 <CodeEditor
                   code={code}
                   language="python"
@@ -1492,7 +1492,7 @@ export default function StudentRoadmapView({
 
               <div
                 style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
-                className="min-h-[240px] max-h-[60dvh] lg:max-h-[380px] overflow-y-auto overscroll-y-contain p-4 pb-36 lg:pb-4 font-mono text-xs leading-relaxed"
+                className="min-h-[240px] max-h-[60dvh] lg:max-h-[380px] overflow-y-auto overscroll-y-auto p-4 pb-36 lg:pb-4 font-mono text-xs leading-relaxed"
               >
                 {testRunResult && (
                   <div className="mb-4 space-y-2.5">

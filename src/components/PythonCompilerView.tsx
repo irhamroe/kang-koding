@@ -1364,7 +1364,7 @@ export default function PythonCompilerView({
         {!showVisualize ? (
           <div
             style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
-            className="ide-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4 pb-44 lg:pb-6 font-mono text-[13.5px] leading-relaxed select-text"
+            className="ide-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-auto p-4 pb-44 lg:pb-6 font-mono text-[13.5px] leading-relaxed select-text"
           >
             {status === 'running' && outputSegments.length === 0 && !uiPreview && (
               <div className="flex items-center gap-2 text-xs text-sky-300/90">
