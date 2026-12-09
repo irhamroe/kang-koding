@@ -143,16 +143,20 @@ function requireStudentAuth(
     return;
   }
 
-  // Cek sesi tunggal (anti login ganda di 2 perangkat sekaligus)
+  // Cek sesi tunggal (anti login ganda di 2 perangkat sekaligus & reset login / kick dari admin)
   if (verified.sid) {
     const studentRecord = findStudentByNis(verified.nis);
     if (
       studentRecord?.activeSessionId &&
       studentRecord.activeSessionId !== verified.sid
     ) {
+      const msg = studentRecord.activeSessionId.startsWith('kicked-')
+        ? 'Anda telah dikeluarkan dari sesi ujian oleh admin/pengawas.'
+        : studentRecord.activeSessionId.startsWith('reset-')
+          ? 'Sesi login Anda telah direset oleh admin/pengawas. Silakan login kembali.'
+          : 'Akun Anda baru saja login di perangkat lain. Sesi di perangkat ini otomatis dihentikan demi keamanan.';
       res.status(401).json({
-        error:
-          'Akun Anda baru saja login di perangkat lain. Sesi di perangkat ini otomatis dihentikan demi keamanan.',
+        error: msg,
         code: 'SESSION_REPLACED',
       });
       return;
@@ -1967,6 +1971,45 @@ export async function createApiApp(): Promise<express.Express> {
       examSettings: getSanitizedExamSettings(true),
       aiStatus: getAiConfigStatus(updated.geminiApiKey),
     });
+  });
+
+  app.post('/api/admin/students/:nis/reset-login', requireTeacherAuth, async (req, res) => {
+    const existing = findStudentByNis(req.params.nis);
+    if (!existing) {
+      res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+      return;
+    }
+    setStudentActiveSessionId(existing.nis, `reset-${crypto.randomBytes(6).toString('hex')}`);
+    await removePresence(existing.nis);
+    appendActivityLog({
+      nis: existing.nis,
+      nama: existing.nama,
+      kelas: existing.kelas,
+      aktivitas: 'Reset Login oleh Admin',
+      tingkat: 'warning',
+      detail: 'Admin mereset sesi login siswa sehingga siswa dapat login ulang di perangkat baru.',
+    });
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/students/:nis/kick-exam', requireTeacherAuth, async (req, res) => {
+    const existing = findStudentByNis(req.params.nis);
+    if (!existing) {
+      res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+      return;
+    }
+    resetStudentExamSession(existing.nis);
+    setStudentActiveSessionId(existing.nis, `kicked-${crypto.randomBytes(6).toString('hex')}`);
+    await removePresence(existing.nis);
+    appendActivityLog({
+      nis: existing.nis,
+      nama: existing.nama,
+      kelas: existing.kelas,
+      aktivitas: 'Dikeluarkan dari Ujian oleh Admin',
+      tingkat: 'warning',
+      detail: 'Admin mengeluarkan siswa dari sesi ujian dan mereset status ujian siswa.',
+    });
+    res.json({ ok: true });
   });
 
   app.post('/api/admin/students/reset-all', requireTeacherAuth, (_req, res) => {

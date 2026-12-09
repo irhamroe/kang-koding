@@ -1561,6 +1561,59 @@ export default function AdminDashboard({
 
   const [unlockingNis, setUnlockingNis] = useState<string | null>(null);
   const [unlockingAllLocked, setUnlockingAllLocked] = useState<boolean>(false);
+  const [actingMonitorNis, setActingMonitorNis] = useState<string | null>(null);
+
+  const handleResetStudentLogin = async (nis: string, nama?: string) => {
+    if (!token || actingMonitorNis) return;
+    setActingMonitorNis(nis);
+    try {
+      const resp = await fetch(`/api/admin/students/${encodeURIComponent(nis)}/reset-login`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      if (resp.ok) {
+        setBanner({
+          type: 'success',
+          text: `Sesi login ${nama ? `${nama} (${nis})` : nis} berhasil direset. Siswa dapat login kembali.`,
+        });
+        triggerCrossTabSyncNotice();
+        await Promise.all([loadLivePresence(true), loadAdminOverview()]);
+      } else {
+        const data = await resp.json().catch(() => ({}));
+        setBanner({ type: 'error', text: data.error || 'Gagal mereset login siswa.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal terhubung ke server saat mereset login siswa.' });
+    } finally {
+      setActingMonitorNis(null);
+    }
+  };
+
+  const handleKickStudentFromExam = async (nis: string, nama?: string) => {
+    if (!token || actingMonitorNis) return;
+    setActingMonitorNis(nis);
+    try {
+      const resp = await fetch(`/api/admin/students/${encodeURIComponent(nis)}/kick-exam`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      if (resp.ok) {
+        setBanner({
+          type: 'success',
+          text: `${nama ? `${nama} (${nis})` : nis} berhasil dikeluarkan dari ujian dan sesi ujiannya direset.`,
+        });
+        triggerCrossTabSyncNotice();
+        await Promise.all([loadLivePresence(true), loadAdminOverview()]);
+      } else {
+        const data = await resp.json().catch(() => ({}));
+        setBanner({ type: 'error', text: data.error || 'Gagal mengeluarkan siswa dari ujian.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal terhubung ke server saat mengeluarkan siswa.' });
+    } finally {
+      setActingMonitorNis(null);
+    }
+  };
 
   const handleUnlockExam = async (nis: string, nama?: string) => {
     if (!token || unlockingNis) return;
@@ -3270,18 +3323,38 @@ export default function AdminDashboard({
                             </div>
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {p.codeSnippet !== undefined && stage === 'active' ? (
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {p.codeSnippet !== undefined && stage === 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingLiveStudent(p)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                                  <span>Lihat Kode</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => setInspectingLiveStudent(p)}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                                disabled={actingMonitorNis === p.nis}
+                                onClick={() => void handleResetStudentLogin(p.nis, p.nama)}
+                                title="Reset sesi login siswa agar bisa login ulang (kode & sisa waktu tetap tersimpan)"
+                                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
                               >
-                                <Eye className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-                                <span>Lihat Kode Live</span>
+                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Reset Login</span>
                               </button>
-                            ) : (
-                              <span className="text-xs text-slate-400">-</span>
-                            )}
+                              <button
+                                type="button"
+                                disabled={actingMonitorNis === p.nis}
+                                onClick={() => void handleKickStudentFromExam(p.nis, p.nama)}
+                                title="Keluarkan siswa dari ujian dan reset sesi ujiannya dari awal"
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
+                              >
+                                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Keluarkan</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
