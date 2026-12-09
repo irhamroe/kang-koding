@@ -16,11 +16,6 @@ interface TopNavProps {
   onRequestTeacherUnlock?: () => void;
 }
 
-const ALL_NAV_ITEMS: Array<{ id: AppView; label: string; adminOnly?: boolean }> = [
-  { id: 'learn', label: 'Python Compiler' },
-  { id: 'admin', label: 'Admin', adminOnly: true },
-];
-
 export default function TopNav({
   activeView,
   authSession,
@@ -35,9 +30,19 @@ export default function TopNav({
   onLogout,
   onRequestTeacherUnlock,
 }: TopNavProps) {
-  const navItems = ALL_NAV_ITEMS.filter(
-    (item) => !item.adminOnly || authSession.role === 'admin',
-  );
+  const navItems: Array<{ id: AppView; label: string }> =
+    authSession.role === 'admin'
+      ? [
+          { id: 'learn', label: 'Python Compiler' },
+          { id: 'admin', label: 'Admin' },
+        ]
+      : examModeEnabled
+        ? [{ id: 'learn', label: 'Ujian' }]
+        : [
+            { id: 'welcome', label: 'Beranda' },
+            { id: 'learn', label: 'Roadmap Modul' },
+            { id: 'compiler', label: 'Compiler Bebas' },
+          ];
   const fullscreenLocked = (examActive || studentLocked) && isFullscreen;
 
   return (
@@ -46,7 +51,15 @@ export default function TopNav({
         {/* Zone 1: Brand logo + wordmark */}
         <button
           type="button"
-          onClick={() => onNavigate(authSession.role === 'admin' ? 'admin' : 'learn')}
+          onClick={() =>
+            onNavigate(
+              authSession.role === 'admin'
+                ? 'admin'
+                : examModeEnabled
+                  ? 'learn'
+                  : 'welcome',
+            )
+          }
           disabled={examActive || studentLocked}
           className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-700 disabled:hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-lg"
         >
@@ -77,10 +90,7 @@ export default function TopNav({
             const disabledDuringExam = examActive && item.id !== 'exam';
             const disabledForStudent = studentLocked && item.id !== 'learn';
             const isDisabled = disabledDuringExam || disabledForStudent;
-            const displayLabel =
-              item.id === 'learn' && authSession.role === 'student' && !examModeEnabled
-                ? 'Roadmap Belajar'
-                : item.label;
+            const displayLabel = item.label;
             return (
               <button
                 key={item.id}

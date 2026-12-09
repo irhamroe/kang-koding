@@ -1,6 +1,6 @@
 export type Language = 'python' | 'cpp';
 
-export type AppView = 'welcome' | 'learn' | 'exam' | 'admin';
+export type AppView = 'welcome' | 'learn' | 'compiler' | 'exam' | 'admin';
 
 export type ExamStatus =
   | 'Belum Ujian'

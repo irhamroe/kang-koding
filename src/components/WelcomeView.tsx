@@ -36,6 +36,105 @@ export default function WelcomeView({
 }: WelcomeViewProps) {
   const [imgError, setImgError] = useState(false);
 
+  // Tampilan Beranda Pilihan untuk Siswa (ketika mode ujian tidak aktif)
+  if (authSession?.role === 'student') {
+    return (
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+        {!isFullscreen && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs text-blue-950">
+            <div className="flex items-center gap-2.5">
+              <Maximize2 className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
+              <span>
+                Aktifkan mode layar penuh untuk pengalaman belajar dan koding yang lebih fokus.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onEnterFullscreenAndNavigate('welcome')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Aktifkan Layar Penuh</span>
+            </button>
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+          <p className="text-xs font-bold tracking-wider text-blue-700 uppercase">
+            {examSettings?.schoolName || 'Kang Koding · Learning Programming System'}
+          </p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Halo, {authSession.nama}
+            {authSession.kelas ? (
+              <span className="ml-2 inline-flex align-middle rounded-full bg-blue-50 px-3 py-0.5 text-xs font-semibold text-blue-700 border border-blue-200">
+                {authSession.kelas}
+              </span>
+            ) : null}
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
+            Pilih menu di bawah untuk mulai belajar sesuai urutan materi modul atau berlatih menulis kode Python secara bebas di compiler.
+          </p>
+
+          <div className="mt-7 grid grid-cols-1 gap-5 md:grid-cols-2">
+            {/* Card 1: Roadmap Modul */}
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-gradient-to-br from-blue-50/70 to-white p-6 transition-all hover:border-blue-300 hover:shadow-md">
+              <div>
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-700 text-white shadow-sm">
+                  <BookOpen className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <div className="mt-4 flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-slate-900">Roadmap Modul Belajar</h2>
+                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-bold text-blue-800">
+                    {modules.length} Modul
+                  </span>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  Pelajari materi Python secara terstruktur, coba contoh kode, dan kumpulkan tugas latihan pada setiap tahap modul.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onStartLearn()}
+                className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-800"
+              >
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Buka Roadmap Modul</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Card 2: Compiler Bebas */}
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-900 to-slate-800 p-6 text-white transition-all hover:border-sky-400/60 hover:shadow-md">
+              <div>
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-500 text-white shadow-sm">
+                  <Code2 className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <div className="mt-4 flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-white">Compiler Bebas Python</h2>
+                  <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-bold text-sky-300 border border-sky-400/30">
+                    Latihan Mandiri
+                  </span>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  Ruang koding bebas untuk bereksperimen, mencoba algoritma sendiri, debug langkah demi langkah, atau berlatih materi di luar modul.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onEnterFullscreenAndNavigate('compiler')}
+                className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0EA5E9] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0284C7]"
+              >
+                <Code2 className="h-4 w-4" aria-hidden="true" />
+                <span>Buka Compiler Bebas</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-[1440px] px-6 py-10 lg:py-14">
       {/* Fullscreen Welcome Prompt Bar if not yet in Fullscreen */}

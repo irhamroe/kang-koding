@@ -48,6 +48,7 @@ interface PythonCompilerViewProps {
   defaultSubmissionTitle?: string;
   activeExamQuestion?: string;
   examMode?: boolean;
+  freePracticeMode?: boolean;
   initialCode?: string;
   resetCode?: string;
   examLocked?: boolean;
@@ -65,6 +66,7 @@ export default function PythonCompilerView({
   defaultSubmissionTitle,
   activeExamQuestion,
   examMode = false,
+  freePracticeMode = false,
   initialCode,
   resetCode,
   examLocked = false,
@@ -970,9 +972,9 @@ export default function PythonCompilerView({
   const isActiveExecution = status === 'running' || status === 'waiting_input';
   const isAdminUser = authSession?.role === 'admin';
   const isStudentUser = authSession?.role === 'student';
-  const showStandaloneStudentBanners = isStudentUser && !examMode;
+  const showStandaloneStudentBanners = isStudentUser && !examMode && !freePracticeMode;
   const effectiveBlockClipboard =
-    typeof blockClipboard === 'boolean' ? blockClipboard : isStudentUser;
+    typeof blockClipboard === 'boolean' ? blockClipboard : isStudentUser && !freePracticeMode;
 
   return (
     <div
@@ -1234,7 +1236,7 @@ export default function PythonCompilerView({
             </span>
           </div>
 
-          {!isAdminUser && !examMode && (
+          {!isAdminUser && !examMode && !freePracticeMode && (
             <button
               type="button"
               disabled={!hasSubmittedAnswer && !code.trim()}

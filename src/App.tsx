@@ -83,7 +83,7 @@ export default function App() {
   // Persist active tab login session in sessionStorage only (no localStorage)
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => readStoredAuthSession());
   const [activeView, setActiveView] = useState<AppView>(() =>
-    readStoredAuthSession()?.role === 'admin' ? 'admin' : 'learn',
+    readStoredAuthSession()?.role === 'admin' ? 'admin' : 'welcome',
   );
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [fullscreenSupported] = useState<boolean>(() => checkFullscreenSupported());
@@ -500,12 +500,19 @@ export default function App() {
       writeStoredAuthSession(session);
       setAdminToken(null);
       setLearnModuleId(undefined);
-      setActiveView('learn');
+      setActiveView('welcome');
       if (examSettings.autoFullscreen !== false) {
         void requestFullscreen();
       }
     }
   };
+
+  // Otomatis arahkan siswa ke ruang ujian jika mode ujian aktif untuk kelas/NISN-nya
+  useEffect(() => {
+    if (authSession?.role === 'student' && isStudentExamMode && activeView !== 'learn') {
+      setActiveView('learn');
+    }
+  }, [authSession?.role, isStudentExamMode, activeView]);
 
   // Kirim sinyal keluar saat siswa menutup tab browser
   useEffect(() => {
@@ -694,6 +701,16 @@ export default function App() {
           onStartExam={() => handleEnterFullscreenAndNavigate('exam')}
           onOpenAdmin={() => handleNavigate('admin')}
           onEnterFullscreenAndNavigate={handleEnterFullscreenAndNavigate}
+        />
+      )}
+
+      {activeView === 'compiler' && authSession.role === 'student' && !isStudentExamMode && (
+        <PythonCompilerView
+          key={`student-free-compiler-${authSession.nis ?? authSession.nama}-${studentResetKey}`}
+          authSession={authSession}
+          freePracticeMode
+          allowVisualize
+          blockClipboard={false}
         />
       )}
 
