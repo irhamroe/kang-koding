@@ -323,6 +323,15 @@ export default function AdminDashboard({
   const [loadingData, setLoadingData] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  useEffect(() => {
+    if (!banner) return;
+    const delay = banner.type === 'error' ? 5000 : 3000;
+    const timer = window.setTimeout(() => {
+      setBanner(null);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [banner]);
+
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
