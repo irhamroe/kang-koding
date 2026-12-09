@@ -427,12 +427,16 @@ export default function StudentRoadmapView({
       try {
         const resp = await fetch('/api/learning/draft', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authSession.token ? { Authorization: `Bearer ${authSession.token}` } : {}),
+          },
           keepalive: true,
           body: JSON.stringify({
             nis: studentNis,
             moduleId: modId,
             code: sourceCode,
+            authToken: authSession.token,
           }),
         });
         if (!resp.ok) return false;
@@ -593,7 +597,10 @@ export default function StudentRoadmapView({
       try {
         const resp = await fetch('/api/learning/complete', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authSession.token ? { Authorization: `Bearer ${authSession.token}` } : {}),
+          },
           body: JSON.stringify({
             nis: studentNis,
             moduleId: mod.id,

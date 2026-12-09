@@ -171,6 +171,8 @@ export interface ExamSettings {
   blockClipboardInModules?: boolean;
   allowDebugInExam: boolean;
   showExamResultDirectly?: boolean;
+  examAccessToken?: string;
+  examTokenRequired?: boolean;
 }
 
 export interface LibraryCatalogItem {

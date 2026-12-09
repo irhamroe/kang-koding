@@ -881,7 +881,10 @@ export default function PythonCompilerView({
     try {
       const resp = await fetch('/api/submissions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authSession?.token ? { Authorization: `Bearer ${authSession.token}` } : {}),
+        },
         body: JSON.stringify({
           nis: authSession?.nis || (authSession?.role === 'admin' ? 'ADMIN' : 'SISWA'),
           nama: authSession?.nama || 'Siswa',

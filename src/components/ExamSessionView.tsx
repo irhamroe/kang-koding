@@ -113,6 +113,15 @@ export default function ExamSessionView({
   );
   const [verifyError, setVerifyError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+  const [examTokenInput, setExamTokenInput] = useState('');
+
+  const studentAuthHeaders = useMemo<Record<string, string>>(() => {
+    const h: Record<string, string> = {};
+    if (authSession?.token) h.Authorization = `Bearer ${authSession.token}`;
+    return h;
+  }, [authSession?.token]);
+  const authTokenRef = useRef<string | undefined>(authSession?.token);
+  authTokenRef.current = authSession?.token;
 
   const studentKelasNormalized = (verifiedInfo?.kelas || kelasInput || authSession?.kelas || '')
     .trim()
@@ -160,7 +169,7 @@ export default function ExamSessionView({
     let active = true;
     fetch('/api/exam/verify-student', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...studentAuthHeaders },
       cache: 'no-store',
       body: JSON.stringify({ nis: authSession.nis }),
     })
@@ -224,6 +233,7 @@ export default function ExamSessionView({
       language: part.bahasa,
       code: latestCodeRef.current,
       remainingSeconds: wallRemaining,
+      authToken: authTokenRef.current,
     });
     if (
       preferBeacon &&
@@ -240,7 +250,10 @@ export default function ExamSessionView({
     }
     void fetch('/api/exam/sync-state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {}),
+      },
       cache: 'no-store',
       body: payload,
       keepalive: true,
@@ -284,7 +297,7 @@ export default function ExamSessionView({
       if (!nisToCheck || participant) return;
       void fetch('/api/exam/verify-student', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...studentAuthHeaders },
         cache: 'no-store',
         body: JSON.stringify({ nis: nisToCheck }),
       })
@@ -408,7 +421,10 @@ export default function ExamSessionView({
       try {
         const resp = await fetch('/api/exam/submit', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {}),
+          },
           cache: 'no-store',
           keepalive: true,
           body: JSON.stringify({
@@ -428,6 +444,7 @@ export default function ExamSessionView({
             enabledLibraries: latestLibrariesRef.current.enabledLibraries,
             customLibraries: latestLibrariesRef.current.customLibraries,
             cppStd: latestLibrariesRef.current.cppStd,
+            authToken: authTokenRef.current,
           }),
         });
 
@@ -624,7 +641,7 @@ export default function ExamSessionView({
     try {
       const resp = await fetch('/api/exam/verify-student', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...studentAuthHeaders },
         cache: 'no-store',
         body: JSON.stringify({ nis: nisInput }),
       });
@@ -674,36 +691,48 @@ export default function ExamSessionView({
     let serverSavedRemaining: number | null =
       typeof verifiedInfo?.sisaWaktuDetik === 'number' ? verifiedInfo.sisaWaktuDetik : null;
 
+    if (examSettings?.examTokenRequired && !examTokenInput.trim()) {
+      setVerifyError('Masukkan kode Token Masuk Ujian dari pengawas/guru terlebih dahulu.');
+      return;
+    }
+
     try {
       const resp = await fetch('/api/exam/verify-student', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...studentAuthHeaders },
         cache: 'no-store',
-        body: JSON.stringify({ nis: finalNis }),
+        body: JSON.stringify({
+          nis: finalNis,
+          requireTokenCheck: Boolean(examSettings?.examTokenRequired),
+          examToken: examTokenInput.trim(),
+        }),
       });
-      if (resp.ok) {
-        const fresh = await resp.json();
-        latestStatus = fresh.status;
-        serverSavedCode = typeof fresh.kodeTerakhir === 'string' ? fresh.kodeTerakhir : '';
-        serverSavedPaket = typeof fresh.paketUjian === 'string' ? fresh.paketUjian : '';
-        serverSavedPaketId = typeof fresh.paketUjianId === 'string' ? fresh.paketUjianId : '';
-        serverSavedRemaining =
-          typeof fresh.sisaWaktuDetik === 'number' && fresh.sisaWaktuDetik > 0
-            ? fresh.sisaWaktuDetik
-            : null;
-        setVerifiedInfo((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: fresh.status,
-                kodeTerakhir: serverSavedCode,
-                paketUjian: serverSavedPaket,
-                paketUjianId: serverSavedPaketId,
-                sisaWaktuDetik: serverSavedRemaining,
-              }
-            : fresh,
-        );
+      if (!resp.ok) {
+        const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+        setVerifyError(errData.error || 'Verifikasi ujian gagal. Periksa token atau status akun Anda.');
+        return;
       }
+      const fresh = await resp.json();
+      latestStatus = fresh.status;
+      serverSavedCode = typeof fresh.kodeTerakhir === 'string' ? fresh.kodeTerakhir : '';
+      serverSavedPaket = typeof fresh.paketUjian === 'string' ? fresh.paketUjian : '';
+      serverSavedPaketId = typeof fresh.paketUjianId === 'string' ? fresh.paketUjianId : '';
+      serverSavedRemaining =
+        typeof fresh.sisaWaktuDetik === 'number' && fresh.sisaWaktuDetik > 0
+          ? fresh.sisaWaktuDetik
+          : null;
+      setVerifiedInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: fresh.status,
+              kodeTerakhir: serverSavedCode,
+              paketUjian: serverSavedPaket,
+              paketUjianId: serverSavedPaketId,
+              sisaWaktuDetik: serverSavedRemaining,
+            }
+          : fresh,
+      );
     } catch {
       // Keep cached info when offline
     }
@@ -1002,7 +1031,7 @@ export default function ExamSessionView({
                 if (targetNis) {
                   void fetch('/api/exam/verify-student', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', ...studentAuthHeaders },
                     cache: 'no-store',
                     body: JSON.stringify({ nis: targetNis }),
                   })
@@ -1447,6 +1476,25 @@ export default function ExamSessionView({
                 </button>
               </div>
             </div>
+
+            {examSettings?.examTokenRequired && (
+              <div>
+                <label htmlFor="exam-access-token" className="block text-xs font-semibold text-slate-700">
+                  Token Masuk Ujian (Dari Guru / Pengawas)
+                </label>
+                <input
+                  id="exam-access-token"
+                  type="text"
+                  value={examTokenInput}
+                  onChange={(e) => {
+                    setExamTokenInput(e.target.value.toUpperCase());
+                    setVerifyError('');
+                  }}
+                  placeholder="Masukkan kode token ujian, misal: K8M4P2"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-blue-300 bg-blue-50/40 px-3 font-mono text-sm font-bold tracking-widest text-slate-900 uppercase focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+            )}
 
             {verifyError && (
               <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">

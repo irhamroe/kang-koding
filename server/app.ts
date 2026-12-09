@@ -53,6 +53,7 @@ import {
   getStudentModuleGrade,
   markStudentModuleCompleted,
   reorderLearningModules,
+  setStudentActiveSessionId,
   setStudentModuleGrade,
   unmarkStudentModuleCompleted,
   resetStudentModules,
@@ -68,9 +69,18 @@ import {
   upsertExamPackage,
   upsertLearningModule,
   upsertStudent,
+  verifyStudentToken,
   verifyTeacherPasscode,
   verifyTeacherToken,
 } from './store.ts';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  createApiRateLimiter,
+  getClientIp,
+  recordLoginFailure,
+  securityHeadersMiddleware,
+} from './security.ts';
 import {
   PRESENCE_TTL_MS,
   listActivePresence,
@@ -97,6 +107,57 @@ function requireTeacherAuth(
     res.status(401).json({ error: 'Sesi admin tidak valid atau sudah kedaluwarsa. Silakan login ulang.' });
     return;
   }
+  next();
+}
+
+function requireStudentAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): void {
+  if (verifyTeacherToken(req.headers.authorization)) {
+    next();
+    return;
+  }
+  const rawToken =
+    req.headers.authorization ||
+    (typeof req.body?.authToken === 'string' ? req.body.authToken : undefined);
+  const verified = verifyStudentToken(rawToken);
+  if (!verified) {
+    res.status(401).json({
+      error: 'Sesi login siswa tidak valid atau sudah kedaluwarsa. Silakan login kembali.',
+      code: 'AUTH_REQUIRED',
+    });
+    return;
+  }
+
+  const requestedNis =
+    (typeof req.body?.nis === 'string' && req.body.nis.trim()) ||
+    (typeof req.query?.nis === 'string' && req.query.nis.trim()) ||
+    '';
+  if (requestedNis && requestedNis.toLowerCase() !== verified.nis.trim().toLowerCase()) {
+    res.status(403).json({
+      error: 'Akses ditolak. Anda tidak diperbolehkan mengakses data NISN siswa lain.',
+    });
+    return;
+  }
+
+  // Cek sesi tunggal (anti login ganda di 2 perangkat sekaligus)
+  if (verified.sid) {
+    const studentRecord = findStudentByNis(verified.nis);
+    if (
+      studentRecord?.activeSessionId &&
+      studentRecord.activeSessionId !== verified.sid
+    ) {
+      res.status(401).json({
+        error:
+          'Akun Anda baru saja login di perangkat lain. Sesi di perangkat ini otomatis dihentikan demi keamanan.',
+        code: 'SESSION_REPLACED',
+      });
+      return;
+    }
+  }
+
   next();
 }
 
@@ -186,6 +247,10 @@ export async function createApiApp(): Promise<express.Express> {
   );
 
   const app = express();
+  app.disable('x-powered-by');
+  app.use(securityHeadersMiddleware);
+  app.use('/api/', createApiRateLimiter(600));
+  app.use('/api/compile/', createApiRateLimiter(120));
   app.use(express.json({ limit: '6mb' }));
 
   // In serverless environments (Vercel), sync latest DB state & flush writes before response ends
@@ -267,13 +332,17 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   // --- Public App Config & Library Catalog ---
-  app.get('/api/public/config', (_req, res) => {
+  app.get('/api/public/config', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
+    const isTeacher = verifyTeacherToken(req.headers.authorization);
+    const examPackages = listExamPackages(true).map((pkg) =>
+      isTeacher ? pkg : { ...pkg, testCases: [] },
+    );
     res.json({
-      examSettings: getSanitizedExamSettings(),
+      examSettings: getSanitizedExamSettings(isTeacher),
       learningModules: listLearningModules(),
-      examPackages: listExamPackages(true),
+      examPackages,
       libraries: LIBRARY_CATALOG,
     });
   });
@@ -360,11 +429,21 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    const rateKey = `admin:${getClientIp(req)}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${Math.ceil(limit.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
     if (!verifyTeacherPasscode(passcode)) {
+      recordLoginFailure(rateKey);
       res.status(401).json({ error: 'Kata sandi admin tidak valid.' });
       return;
     }
+    clearLoginFailures(rateKey);
     const token = issueTeacherToken();
     res.json({ ok: true, token });
   });
@@ -384,6 +463,14 @@ export async function createApiApp(): Promise<express.Express> {
   app.post('/api/auth/student-login', (req, res) => {
     const rawNis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const rawPassword = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const rateKey = `student:${getClientIp(req)}:${rawNis.toLowerCase() || 'unknown'}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan login gagal untuk akun ini. Coba lagi dalam ${Math.ceil(limit.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
 
     if (!rawNis || rawNis.length < 3 || rawNis.length > 32 || !/^[a-zA-Z0-9._-]+$/.test(rawNis)) {
       res.status(400).json({
@@ -401,6 +488,7 @@ export async function createApiApp(): Promise<express.Express> {
 
     const student = findStudentByNis(rawNis);
     if (!student) {
+      recordLoginFailure(rateKey);
       res.status(404).json({
         error: 'NISN tidak terdaftar di daftar siswa. Periksa kembali NISN Anda atau hubungi pengajar.',
       });
@@ -408,16 +496,22 @@ export async function createApiApp(): Promise<express.Express> {
     }
 
     if (rawPassword.toLowerCase() !== student.nis.toLowerCase()) {
+      recordLoginFailure(rateKey);
       res.status(401).json({
         error: 'Kata sandi salah. Siswa wajib menggunakan NISN sebagai Username dan Kata Sandi.',
       });
       return;
     }
 
+    clearLoginFailures(rateKey);
+    const sid = crypto.randomBytes(8).toString('hex');
+    setStudentActiveSessionId(student.nis, sid);
+
     const token = issueStudentToken({
       nis: student.nis,
       nama: student.nama,
       kelas: student.kelas,
+      sid,
     });
 
     appendActivityLog({
@@ -440,6 +534,11 @@ export async function createApiApp(): Promise<express.Express> {
         status: student.status,
       },
     });
+  });
+
+  app.get('/api/auth/session-check', requireStudentAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
   });
 
   // --- Compiler, Real-Time Analysis & Debugger Endpoints ---
@@ -621,13 +720,26 @@ export async function createApiApp(): Promise<express.Express> {
   });
 
   // --- Student Exam Verification, Logging & Auto-Graded Submission ---
-  app.post('/api/exam/verify-student', (req, res) => {
+  app.post('/api/exam/verify-student', requireStudentAuth, (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     if (!nis) {
       res.status(400).json({ error: 'Nomor Induk Siswa (NIS) wajib diisi.' });
       return;
+    }
+    const requireTokenCheck = Boolean(req.body?.requireTokenCheck);
+    const configuredExamToken = (getExamSettings().examAccessToken ?? '').trim().toUpperCase();
+    if (requireTokenCheck && configuredExamToken && !verifyTeacherToken(req.headers.authorization)) {
+      const providedToken =
+        typeof req.body?.examToken === 'string' ? req.body.examToken.trim().toUpperCase() : '';
+      if (!providedToken || providedToken !== configuredExamToken) {
+        res.status(403).json({
+          error: 'Token masuk ujian tidak valid. Minta kode token ujian kepada guru/pengawas.',
+          code: 'INVALID_EXAM_TOKEN',
+        });
+        return;
+      }
     }
     let found = findStudentByNis(nis);
     if (!found) {
@@ -662,7 +774,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
-  app.post('/api/exam/sync-state', async (req, res) => {
+  app.post('/api/exam/sync-state', requireStudentAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     if (!nis) {
@@ -712,7 +824,7 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({ ok: true, log: saved });
   });
 
-  app.post('/api/exam/submit', async (req, res) => {
+  app.post('/api/exam/submit', requireStudentAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
@@ -920,7 +1032,7 @@ export async function createApiApp(): Promise<express.Express> {
       submissions: listSubmissions(),
       examPackages: listExamPackages(false),
       learningModules: listLearningModules(),
-      examSettings: getSanitizedExamSettings(),
+      examSettings: getSanitizedExamSettings(true),
       aiStatus: getAiConfigStatus(rawSettings.geminiApiKey),
       database: getStoreInfo(),
     });
@@ -945,7 +1057,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
-  app.post('/api/learning/draft', async (req, res) => {
+  app.post('/api/learning/draft', requireStudentAuth, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
@@ -961,7 +1073,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
-  app.post('/api/learning/complete', (req, res) => {
+  app.post('/api/learning/complete', requireStudentAuth, (req, res) => {
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const moduleId = typeof req.body?.moduleId === 'string' ? req.body.moduleId.trim() : '';
     const moduleTitle =
@@ -1197,7 +1309,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
   });
 
-  app.post('/api/submissions', (req, res) => {
+  app.post('/api/submissions', requireStudentAuth, (req, res) => {
     const defaultTitle = getExamSettings().defaultSubmissionTitle?.trim() || 'Praktik Python';
     const nis = typeof req.body?.nis === 'string' ? req.body.nis.trim() : '';
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim() : '';
@@ -1827,6 +1939,8 @@ export async function createApiApp(): Promise<express.Express> {
       blockClipboardInModules: req.body?.blockClipboardInModules,
       allowDebugInExam: req.body?.allowDebugInExam,
       showExamResultDirectly: req.body?.showExamResultDirectly,
+      examAccessToken:
+        typeof req.body?.examAccessToken === 'string' ? req.body.examAccessToken : undefined,
       geminiApiKey: typeof req.body?.geminiApiKey === 'string' ? req.body.geminiApiKey : undefined,
       clearGeminiApiKey: Boolean(req.body?.clearGeminiApiKey),
     });
@@ -1840,7 +1954,7 @@ export async function createApiApp(): Promise<express.Express> {
     });
     res.json({
       ok: true,
-      examSettings: getSanitizedExamSettings(),
+      examSettings: getSanitizedExamSettings(true),
       aiStatus: getAiConfigStatus(updated.geminiApiKey),
     });
   });

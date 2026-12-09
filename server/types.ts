@@ -33,6 +33,7 @@ export interface StudentRecord {
   moduleGrades?: Record<string, number>;
   moduleSubmissions?: Record<string, RoadmapModuleSubmission>;
   moduleDrafts?: Record<string, { code: string; savedAt: string }>;
+  activeSessionId?: string;
 }
 
 export interface ActivityLogEntry {
@@ -171,6 +172,8 @@ export interface ExamSettings {
   blockClipboardInModules?: boolean;
   allowDebugInExam: boolean;
   showExamResultDirectly?: boolean;
+  examAccessToken?: string;
+  examTokenRequired?: boolean;
   geminiApiKey?: string;
 }
 

@@ -576,12 +576,18 @@ export function verifyTeacherToken(authHeader?: string): boolean {
   }
 }
 
-export function issueStudentToken(student: { nis: string; nama: string; kelas: string }): string {
+export function issueStudentToken(student: {
+  nis: string;
+  nama: string;
+  kelas: string;
+  sid?: string;
+}): string {
   const payload = {
     role: 'student',
     nis: student.nis,
     nama: student.nama,
     kelas: student.kelas,
+    sid: student.sid,
     iat: Date.now(),
     exp: Date.now() + 8 * 60 * 60 * 1000,
     jti: crypto.randomBytes(8).toString('hex'),
@@ -595,10 +601,12 @@ export function issueStudentToken(student: { nis: string; nama: string; kelas: s
 }
 
 export function verifyStudentToken(
-  authHeader?: string,
-): { nis: string; nama: string; kelas: string } | null {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
+  authHeaderOrToken?: string,
+): { nis: string; nama: string; kelas: string; sid?: string } | null {
+  if (!authHeaderOrToken) return null;
+  const token = authHeaderOrToken.startsWith('Bearer ')
+    ? authHeaderOrToken.slice(7).trim()
+    : authHeaderOrToken.trim();
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
@@ -617,6 +625,7 @@ export function verifyStudentToken(
       nis?: string;
       nama?: string;
       kelas?: string;
+      sid?: string;
       exp?: number;
     };
     if (
@@ -627,11 +636,34 @@ export function verifyStudentToken(
       typeof payload.exp === 'number' &&
       payload.exp > Date.now()
     ) {
-      return { nis: payload.nis, nama: payload.nama, kelas: payload.kelas };
+      return {
+        nis: payload.nis,
+        nama: payload.nama,
+        kelas: payload.kelas,
+        sid: typeof payload.sid === 'string' ? payload.sid : undefined,
+      };
     }
     return null;
   } catch {
     return null;
+  }
+}
+
+export function setStudentActiveSessionId(nis: string, sid: string): void {
+  const store = ensureStoreLoaded();
+  const cleanNis = nis.trim().toLowerCase();
+  const idx = store.students.findIndex((s) => s.nis.trim().toLowerCase() === cleanNis);
+  if (idx < 0) return;
+  const updated: StudentRecord = {
+    ...store.students[idx],
+    activeSessionId: sid,
+  };
+  store.students[idx] = updated;
+  if (process.env.VERCEL && getFirebaseStatus().mode !== 'local-json') {
+    patchStudentFieldsInFirebase(updated.nis, { activeSessionId: sid });
+  } else {
+    persistStore(store);
+    syncStudentToFirestore(updated);
   }
 }
 
@@ -1372,9 +1404,14 @@ export function getExamSettings(): ExamSettings {
   return ensureStoreLoaded().examSettings;
 }
 
-export function getSanitizedExamSettings(): ExamSettings {
-  const { geminiApiKey: _hiddenKey, ...safe } = ensureStoreLoaded().examSettings;
-  return safe;
+export function getSanitizedExamSettings(includeAdminSecrets = false): ExamSettings {
+  const { geminiApiKey: _hiddenKey, examAccessToken, ...safe } = ensureStoreLoaded().examSettings;
+  const cleanToken = typeof examAccessToken === 'string' ? examAccessToken.trim() : '';
+  return {
+    ...safe,
+    examTokenRequired: cleanToken.length > 0,
+    ...(includeAdminSecrets ? { examAccessToken: cleanToken } : {}),
+  };
 }
 
 export function updateExamSettings(
@@ -1436,6 +1473,10 @@ export function updateExamSettings(
       typeof partial.showExamResultDirectly === 'boolean'
         ? partial.showExamResultDirectly
         : store.examSettings.showExamResultDirectly !== false,
+    examAccessToken:
+      typeof partial.examAccessToken === 'string'
+        ? partial.examAccessToken.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16)
+        : store.examSettings.examAccessToken ?? '',
     geminiApiKey: nextGeminiKey,
   };
   persistStore(store);

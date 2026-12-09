@@ -153,6 +153,36 @@ export default function App() {
     void refreshPublicConfig();
   });
 
+  // Cegah login ganda siswa (1 akun = 1 perangkat aktif): cek saat ada perubahan daftar siswa
+  const [sessionReplacedMsg, setSessionReplacedMsg] = useState<string | null>(null);
+  useRealtimeSync(
+    ['students'],
+    () => {
+      if (authSession?.role !== 'student' || !authSession.token) return;
+      void fetch(`/api/auth/session-check?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${authSession.token}` },
+      })
+        .then(async (resp) => {
+          if (resp.status === 401) {
+            const data = (await resp.json().catch(() => ({}))) as { code?: string; error?: string };
+            if (data.code === 'SESSION_REPLACED') {
+              writeStoredAuthSession(null);
+              setAuthSession(null);
+              setStudentLockReason(null);
+              setSessionReplacedMsg(
+                data.error ||
+                  'Akun Anda baru saja login di perangkat lain. Sesi di perangkat ini otomatis dihentikan.',
+              );
+              void exitFullscreen();
+            }
+          }
+        })
+        .catch(() => {});
+    },
+    authSession?.role === 'student',
+  );
+
   const requestFullscreen = useCallback(async (): Promise<boolean> => {
     primeViolationAudio();
     if (!fullscreenSupported) {
@@ -590,11 +620,30 @@ export default function App() {
   // Always show Login screen first when the app opens
   if (!authSession) {
     return (
-      <LoginView
-        examSettings={examSettings}
-        onLoginSuccess={handleLoginSuccess}
-        onRequestFullscreen={requestFullscreen}
-      />
+      <>
+        {sessionReplacedMsg && (
+          <div className="fixed inset-x-0 top-4 z-50 mx-auto max-w-md px-4">
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 shadow-lg">
+              <span>{sessionReplacedMsg}</span>
+              <button
+                type="button"
+                onClick={() => setSessionReplacedMsg(null)}
+                className="shrink-0 font-bold text-amber-800 hover:text-amber-950"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+        <LoginView
+          examSettings={examSettings}
+          onLoginSuccess={(session) => {
+            setSessionReplacedMsg(null);
+            handleLoginSuccess(session);
+          }}
+          onRequestFullscreen={requestFullscreen}
+        />
+      </>
     );
   }
 

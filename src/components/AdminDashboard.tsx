@@ -6833,9 +6833,71 @@ export default function AdminDashboard({
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
                     />
                     <span>
-                      <strong>Tampilkan Nilai &amp; Rubrik AI Langsung Setelah Ujian:</strong> Jika aktif, siswa langsung melihat nilai akhir, rubrik penilaian, kelebihan, dan hal yang perlu diperbaiki segera setelah mengumpulkan ujian. Jika nonaktif, jawaban tetap dikoreksi otomatis oleh AI dan tersimpan di halaman admin, namun tidak ditampilkan kepada siswa.
+                      <strong>Tampilkan Nilai &amp; Rubrik Langsung Setelah Ujian:</strong> Jika aktif, siswa langsung melihat nilai akhir, rubrik penilaian, kelebihan, dan hal yang perlu diperbaiki segera setelah mengumpulkan ujian. Jika nonaktif, jawaban tetap dikoreksi otomatis dan tersimpan di halaman admin, namun tidak ditampilkan kepada siswa.
                     </span>
                   </label>
+
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-indigo-950">
+                          Token Akses Masuk Ujian (PIN Sesi Opsional)
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                          Jika diisi, siswa wajib memasukkan kode token ini sebelum bisa masuk ke ruang ujian (mencegah siswa ujian dari luar kelas). Kosongkan bila tidak memerlukan token.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          settings.examAccessToken?.trim()
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {settings.examAccessToken?.trim() ? 'Token Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={settings.examAccessToken ?? ''}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            examAccessToken: e.target.value
+                              .toUpperCase()
+                              .replace(/[^A-Z0-9-]/g, '')
+                              .slice(0, 16),
+                          })
+                        }
+                        placeholder="Kosongkan atau buat token, misal: K8M4P2"
+                        className="h-9 min-w-[200px] flex-1 rounded-lg border border-indigo-300 bg-white px-3 font-mono text-sm font-bold tracking-widest text-slate-900 uppercase"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                          let generated = '';
+                          for (let i = 0; i < 6; i++) {
+                            generated += chars[Math.floor(Math.random() * chars.length)];
+                          }
+                          setSettings({ ...settings, examAccessToken: generated });
+                        }}
+                        className="h-9 rounded-lg border border-indigo-300 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        Buat Token Acak
+                      </button>
+                      {settings.examAccessToken?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setSettings({ ...settings, examAccessToken: '' })}
+                          className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Nonaktifkan
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
