@@ -354,7 +354,6 @@ export default function AdminDashboard({
   const [questionKind, setQuestionKind] = useState<QuestionKind>('exam');
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examDraft, setExamDraft] = useState<Omit<ExamPackage, 'id'> | null>(null);
-  const [customExamClassInput, setCustomExamClassInput] = useState('');
   const [examStudentSearch, setExamStudentSearch] = useState('');
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [moduleDraft, setModuleDraft] = useState<Omit<LearningModule, 'id'> | null>(null);
@@ -3857,32 +3856,6 @@ export default function AdminDashboard({
                         </button>
                       );
                     })}
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={customExamClassInput}
-                      onChange={(e) => setCustomExamClassInput(e.target.value)}
-                      placeholder="Tambah nama kelas lain (misal: XI RPL 1)..."
-                      className="h-9 min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const clean = customExamClassInput.trim();
-                        if (!clean) return;
-                        const current = examDraft.targetClasses ?? [];
-                        if (!current.includes(clean)) {
-                          setExamDraft({ ...examDraft, targetClasses: [...current, clean] });
-                        }
-                        setCustomExamClassInput('');
-                      }}
-                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-indigo-300 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Tambah Kelas</span>
-                    </button>
                   </div>
 
                   {/* Target Siswa Tertentu (Opsional) */}
