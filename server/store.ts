@@ -1279,6 +1279,50 @@ export function resetStudentExamSession(nis: string): StudentRecord | null {
   return reset;
 }
 
+export function adjustExamRemainingTimeForPackage(params: {
+  paketId: string;
+  oldTitle: string;
+  newTitle: string;
+  deltaSeconds: number;
+  maxDurationSeconds: number;
+}): number {
+  if (params.deltaSeconds === 0) return 0;
+  const store = ensureStoreLoaded();
+  const oldNorm = params.oldTitle.trim().toLowerCase();
+  const newNorm = params.newTitle.trim().toLowerCase();
+  const touched: StudentRecord[] = [];
+
+  for (let i = 0; i < store.students.length; i++) {
+    const st = store.students[i];
+    if (st.status === 'Selesai') continue;
+    if (typeof st.sisaWaktuDetik !== 'number' || st.sisaWaktuDetik <= 0) continue;
+    const stTitle = (st.paketUjian ?? '').trim().toLowerCase();
+    const matches =
+      (st.paketUjianId && st.paketUjianId === params.paketId) ||
+      (stTitle && (stTitle === oldNorm || stTitle === newNorm));
+    if (!matches) continue;
+
+    const nextRemaining = Math.max(
+      1,
+      Math.min(params.maxDurationSeconds, Math.round(st.sisaWaktuDetik + params.deltaSeconds)),
+    );
+    const updated: StudentRecord = {
+      ...st,
+      paketUjian: params.newTitle,
+      paketUjianId: params.paketId,
+      sisaWaktuDetik: nextRemaining,
+    };
+    store.students[i] = updated;
+    touched.push(updated);
+  }
+
+  if (touched.length > 0) {
+    persistStore(store);
+    syncStudentsBatchToFirestore(touched);
+  }
+  return touched.length;
+}
+
 export function resetAllStudentExamSessions(): number {
   const store = ensureStoreLoaded();
   let count = 0;

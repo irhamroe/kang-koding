@@ -610,6 +610,24 @@ export default function ExamSessionView({
     };
   }, [participant, finishedReport, autoFullscreen, strictTabSwitch, recordViolation]);
 
+  // Sesuaikan sisa waktu secara live jika admin mengubah durasi paket ujian saat sesi berlangsung
+  useEffect(() => {
+    if (!participant || finishedReport) return;
+    const latestPkg = examPackages.find((p) => p.id === participant.paket.id);
+    if (!latestPkg || latestPkg.durationMinutes === participant.paket.durationMinutes) return;
+    const deltaSeconds = (latestPkg.durationMinutes - participant.paket.durationMinutes) * 60;
+    const maxSeconds = latestPkg.durationMinutes * 60;
+    setParticipant((prev) => {
+      if (!prev || prev.paket.id !== latestPkg.id) return prev;
+      const nextDuration = Math.max(1, Math.min(maxSeconds, prev.durationSeconds + deltaSeconds));
+      return {
+        ...prev,
+        paket: latestPkg,
+        durationSeconds: nextDuration,
+      };
+    });
+  }, [examPackages, participant, finishedReport]);
+
   // Wall-clock countdown timer during active exam (auto-submits immediately when time expires)
   useEffect(() => {
     if (!participant || finishedReport) return;

@@ -22,6 +22,7 @@ import {
   parseStudentsFile,
 } from './spreadsheet.ts';
 import {
+  adjustExamRemainingTimeForPackage,
   appendActivityLog,
   bulkUpsertStudents,
   changeTeacherPasscode,
@@ -1753,6 +1754,15 @@ export async function createApiApp(): Promise<express.Express> {
     };
 
     const saved = upsertExamPackage(updated);
+    if (updated.durationMinutes !== existing.durationMinutes) {
+      adjustExamRemainingTimeForPackage({
+        paketId: saved.id,
+        oldTitle: existing.title,
+        newTitle: saved.title,
+        deltaSeconds: (updated.durationMinutes - existing.durationMinutes) * 60,
+        maxDurationSeconds: updated.durationMinutes * 60,
+      });
+    }
     if (saved.active && !getExamSettings().examModeEnabled) {
       updateExamSettings({ examModeEnabled: true });
     }
