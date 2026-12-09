@@ -110,7 +110,7 @@ export default function WelcomeView({
                   <Code2 className="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div className="mt-4 flex items-center gap-2">
-                  <h2 className="text-lg font-bold text-white">Compiler Bebas Python</h2>
+                  <h2 className="text-lg font-bold text-white">Compiler</h2>
                   <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-bold text-sky-300 border border-sky-400/30">
                     Latihan Mandiri
                   </span>
@@ -125,7 +125,7 @@ export default function WelcomeView({
                 className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0EA5E9] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0284C7]"
               >
                 <Code2 className="h-4 w-4" aria-hidden="true" />
-                <span>Buka Compiler Bebas</span>
+                <span>Buka Compiler</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>

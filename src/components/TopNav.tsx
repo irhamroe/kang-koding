@@ -41,7 +41,7 @@ export default function TopNav({
         : [
             { id: 'welcome', label: 'Beranda' },
             { id: 'learn', label: 'Roadmap Modul' },
-            { id: 'compiler', label: 'Compiler Bebas' },
+            { id: 'compiler', label: 'Compiler' },
           ];
   const fullscreenLocked = (examActive || studentLocked) && isFullscreen;
 
