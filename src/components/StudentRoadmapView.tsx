@@ -533,10 +533,26 @@ export default function StudentRoadmapView({
       }
     };
 
+    const isTouchOrMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0);
+
     const handleFsChange = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
       const inFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
       if (!inFs) {
+        // Di HP/tablet (Android/iPad), browser otomatis keluar dari fullscreen saat keyboard virtual muncul.
+        // Jangan anggap itu sebagai pelanggaran keluar layar penuh agar siswa bisa mengetik dengan lancar.
+        const activeTag = document.activeElement?.tagName;
+        const isTyping =
+          activeTag === 'TEXTAREA' ||
+          activeTag === 'INPUT' ||
+          Boolean((document.activeElement as HTMLElement | null)?.isContentEditable);
+        if (isTouchOrMobile || isTyping) {
+          return;
+        }
         triggerModuleWarning(
           'Keluar dari Layar Penuh',
           'Anda keluar dari mode layar penuh saat sedang mengerjakan modul latihan.',

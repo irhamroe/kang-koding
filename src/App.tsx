@@ -349,6 +349,12 @@ export default function App() {
       }
     };
 
+    const isTouchOrMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0);
+
     const handleFullscreenChange = () => {
       if (!fullscreenSupported) return;
       if (getFullscreenElement()) {
@@ -356,6 +362,15 @@ export default function App() {
         return;
       }
       if (!wasFullscreenRef.current) {
+        return;
+      }
+      const activeTag = document.activeElement?.tagName;
+      const isTyping =
+        activeTag === 'TEXTAREA' ||
+        activeTag === 'INPUT' ||
+        Boolean((document.activeElement as HTMLElement | null)?.isContentEditable);
+      if (isTouchOrMobile && isTyping) {
+        wasFullscreenRef.current = false;
         return;
       }
       wasFullscreenRef.current = false;

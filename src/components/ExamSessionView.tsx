@@ -568,9 +568,24 @@ export default function ExamSessionView({
       }
     };
 
+    const isTouchOrMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0);
+
     const handleFullscreenChange = () => {
       if (!armedRef.current || terminatingRef.current || !participantRef.current) return;
       if (autoFullscreen && !document.fullscreenElement) {
+        // Di HP/tablet, kemunculan keyboard virtual sering memaksa browser keluar fullscreen otomatis
+        const activeTag = document.activeElement?.tagName;
+        const isTyping =
+          activeTag === 'TEXTAREA' ||
+          activeTag === 'INPUT' ||
+          Boolean((document.activeElement as HTMLElement | null)?.isContentEditable);
+        if (isTouchOrMobile && isTyping) {
+          return;
+        }
         recordViolation(
           'Keluar Layar Penuh',
           'Siswa keluar dari mode layar penuh wajib saat sesi ujian masih aktif.',
