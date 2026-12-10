@@ -2057,6 +2057,52 @@ export async function createApiApp(): Promise<express.Express> {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/students/:nis/force-finish', requireTeacherAuth, async (req, res) => {
+    const existing = findStudentByNis(req.params.nis);
+    if (!existing) {
+      res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+      return;
+    }
+    const paketUjian = existing.paketUjian || getExamSettings().defaultSubmissionTitle || 'Ujian Pemrograman';
+    const code = (existing.kodeTerakhir ?? '').trim();
+    updateStudentExamResult({
+      nis: existing.nis,
+      nama: existing.nama,
+      kelas: existing.kelas,
+      bahasa: existing.bahasa || 'python',
+      nilai: existing.nilai,
+      pelanggaran: existing.pelanggaran ?? 0,
+      status: 'Selesai',
+      paketUjian,
+      paketUjianId: existing.paketUjianId,
+      kodeTerakhir: code,
+      sisaWaktuDetik: null,
+    });
+    if (!findSubmissionByNis(existing.nis, paketUjian)) {
+      createSubmission({
+        nis: existing.nis,
+        nama: existing.nama,
+        kelas: existing.kelas,
+        judul: paketUjian,
+        code: code || '# (Kode belum tersinkron sebelum sesi diakhiri oleh admin)',
+        output: '',
+        status: code ? 'Sukses' : 'Belum Dijalankan',
+        pelanggaran: existing.pelanggaran ?? 0,
+        nilaiGuru: existing.nilai,
+      });
+    }
+    await removePresence(existing.nis);
+    appendActivityLog({
+      nis: existing.nis,
+      nama: existing.nama,
+      kelas: existing.kelas,
+      aktivitas: 'Sesi Ujian Diselesaikan oleh Admin',
+      tingkat: 'normal',
+      detail: `Admin menarik kode terakhir siswa ke Hasil Ujian ("${paketUjian}") dan menandai ujian selesai.`,
+    });
+    res.json({ ok: true });
+  });
+
   app.post('/api/admin/students/:nis/kick-exam', requireTeacherAuth, async (req, res) => {
     const existing = findStudentByNis(req.params.nis);
     if (!existing) {

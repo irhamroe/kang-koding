@@ -1597,6 +1597,32 @@ export default function AdminDashboard({
     }
   };
 
+  const handleForceFinishExam = async (nis: string, nama?: string) => {
+    if (!token || actingMonitorNis) return;
+    setActingMonitorNis(nis);
+    try {
+      const resp = await fetch(`/api/admin/students/${encodeURIComponent(nis)}/force-finish`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      if (resp.ok) {
+        setBanner({
+          type: 'success',
+          text: `Jawaban terakhir ${nama ? `${nama} (${nis})` : nis} berhasil ditarik ke Hasil Ujian dan ditandai Selesai.`,
+        });
+        triggerCrossTabSyncNotice();
+        await Promise.all([loadLivePresence(true), loadAdminOverview()]);
+      } else {
+        const data = await resp.json().catch(() => ({}));
+        setBanner({ type: 'error', text: data.error || 'Gagal menarik jawaban ke Hasil Ujian.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Gagal terhubung ke server.' });
+    } finally {
+      setActingMonitorNis(null);
+    }
+  };
+
   const handleKickStudentFromExam = async (nis: string, nama?: string) => {
     if (!token || actingMonitorNis) return;
     setActingMonitorNis(nis);
@@ -3342,6 +3368,16 @@ export default function AdminDashboard({
                                   <span>Lihat Kode</span>
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                disabled={actingMonitorNis === p.nis}
+                                onClick={() => void handleForceFinishExam(p.nis, p.nama)}
+                                title="Tarik kode terakhir siswa ke menu Hasil Ujian dan tandai Selesai"
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Tarik ke Hasil</span>
+                              </button>
                               <button
                                 type="button"
                                 disabled={actingMonitorNis === p.nis}
