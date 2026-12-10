@@ -529,16 +529,20 @@ export default function App() {
     }
   }, [authSession?.role, isStudentExamMode, activeView]);
 
-  // Kirim sinyal keluar saat siswa menutup tab browser
+  // Kirim sinyal keluar saat siswa menutup tab browser (kecuali saat ujian aktif agar tidak hilang dari Monitor Ujian)
   useEffect(() => {
     if (authSession?.role !== 'student' || !authSession.nis) return;
     const nis = authSession.nis;
-    const handlePageHide = () => sendPresenceLeave(nis);
+    const handlePageHide = () => {
+      if (!examActive && !isStudentExamMode) {
+        sendPresenceLeave(nis);
+      }
+    };
     window.addEventListener('pagehide', handlePageHide);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [authSession?.role, authSession?.nis]);
+  }, [authSession?.role, authSession?.nis, examActive, isStudentExamMode]);
 
   const handleLogout = () => {
     if (examActive || studentLocked) return;

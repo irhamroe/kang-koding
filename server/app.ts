@@ -382,38 +382,90 @@ export async function createApiApp(): Promise<express.Express> {
     const modules = listLearningModules();
     const validModuleIds = new Set(modules.map((m) => m.id));
     const moduleTitleById = new Map(modules.map((m) => [m.id, m.title]));
-    const studentsByNis = new Map(listStudents().map((s) => [s.nis.toLowerCase(), s]));
+    const allStudents = listStudents();
+    const studentsByNis = new Map(allStudents.map((s) => [s.nis.toLowerCase(), s]));
     const now = Date.now();
+
+    const mapped = active.map((p) => {
+      const student = studentsByNis.get(p.nis.toLowerCase());
+      const completedCount = student
+        ? resolveEffectiveCompletedModules(student, validModuleIds).length
+        : (p.completedCount ?? 0);
+      const secondsSinceSeen = Math.max(0, Math.round((now - new Date(p.lastSeen).getTime()) / 1000));
+      const examViolations =
+        p.view === 'exam'
+          ? Math.max(p.examViolations ?? 0, student?.pelanggaran ?? 0)
+          : p.examViolations;
+      const examStage =
+        p.view === 'exam' && student?.status === 'Dihentikan (Pelanggaran)'
+          ? 'locked'
+          : p.examStage;
+      const examSecondsLeft =
+        p.view === 'exam'
+          ? (p.examSecondsLeft ?? (typeof student?.sisaWaktuDetik === 'number' ? student.sisaWaktuDetik : undefined))
+          : p.examSecondsLeft;
+      const codeSnippet =
+        p.codeSnippet !== undefined
+          ? p.codeSnippet
+          : p.view === 'exam' && typeof student?.kodeTerakhir === 'string'
+            ? student.kodeTerakhir.slice(0, 6000)
+            : undefined;
+      return {
+        ...p,
+        kelas: student?.kelas || p.kelas,
+        moduleTitle: p.moduleTitle || (p.moduleId ? moduleTitleById.get(p.moduleId) : undefined),
+        completedCount,
+        totalModules: modules.length,
+        examViolations,
+        examStage,
+        examSecondsLeft,
+        codeSnippet,
+        secondsSinceSeen,
+        status: secondsSinceSeen <= 75 && p.tabVisible ? 'online' : 'idle',
+      };
+    });
+
+    // Pastikan seluruh siswa berstatus 'Sedang Ujian' atau 'Dihentikan (Pelanggaran)' tetap tampil
+    // di Monitor Ujian meskipun sinyal heartbeat sempat terputus / tertunda di HP/tablet.
+    const seenNis = new Set(mapped.map((item) => item.nis.toLowerCase()));
+    for (const st of allStudents) {
+      if (st.status !== 'Sedang Ujian' && st.status !== 'Dihentikan (Pelanggaran)') continue;
+      const key = st.nis.toLowerCase();
+      if (seenNis.has(key)) continue;
+      seenNis.add(key);
+      const completedCount = resolveEffectiveCompletedModules(st, validModuleIds).length;
+      const savedCode = typeof st.kodeTerakhir === 'string' ? st.kodeTerakhir : '';
+      mapped.push({
+        nis: st.nis,
+        nama: st.nama,
+        kelas: st.kelas,
+        view: 'exam',
+        moduleId: st.paketUjianId ? `exam:${st.paketUjianId}` : 'exam:active',
+        moduleTitle: st.paketUjian || 'Ujian Aktif',
+        runStatus: 'idle',
+        codeLines: savedCode ? savedCode.split('\n').length : 0,
+        codeSnippet: savedCode.slice(0, 6000),
+        completedCount,
+        totalModules: modules.length,
+        examStage: st.status === 'Dihentikan (Pelanggaran)' ? 'locked' : 'active',
+        examSecondsLeft: typeof st.sisaWaktuDetik === 'number' ? st.sisaWaktuDetik : undefined,
+        examViolations: st.pelanggaran ?? 0,
+        isFullscreen: undefined,
+        tabVisible: false,
+        startedAt: st.waktuSelesai || new Date(now).toISOString(),
+        moduleStartedAt: st.waktuSelesai || new Date(now).toISOString(),
+        lastSeen: st.waktuSelesai || new Date(now).toISOString(),
+        userAgent: undefined,
+        secondsSinceSeen: 90,
+        status: 'idle',
+      });
+    }
+
     res.json({
       serverTime: new Date(now).toISOString(),
       ttlMs: PRESENCE_TTL_MS,
       totalModules: modules.length,
-      presence: active.map((p) => {
-        const student = studentsByNis.get(p.nis.toLowerCase());
-        const completedCount = student
-          ? resolveEffectiveCompletedModules(student, validModuleIds).length
-          : (p.completedCount ?? 0);
-        const secondsSinceSeen = Math.max(0, Math.round((now - new Date(p.lastSeen).getTime()) / 1000));
-        const examViolations =
-          p.view === 'exam'
-            ? Math.max(p.examViolations ?? 0, student?.pelanggaran ?? 0)
-            : p.examViolations;
-        const examStage =
-          p.view === 'exam' && student?.status === 'Dihentikan (Pelanggaran)'
-            ? 'locked'
-            : p.examStage;
-        return {
-          ...p,
-          kelas: student?.kelas || p.kelas,
-          moduleTitle: p.moduleTitle || (p.moduleId ? moduleTitleById.get(p.moduleId) : undefined),
-          completedCount,
-          totalModules: modules.length,
-          examViolations,
-          examStage,
-          secondsSinceSeen,
-          status: secondsSinceSeen <= 75 && p.tabVisible ? 'online' : 'idle',
-        };
-      }),
+      presence: mapped,
     });
   });
 
