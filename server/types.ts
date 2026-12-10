@@ -149,6 +149,8 @@ export interface ExamPackage {
   grade: string;
   targetClasses?: string[];
   targetStudents?: string[];
+  accessToken?: string;
+  tokenRequired?: boolean;
   durationMinutes: number;
   active: boolean;
   description: string;

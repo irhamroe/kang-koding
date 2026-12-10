@@ -345,9 +345,18 @@ export async function createApiApp(): Promise<express.Express> {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     const isTeacher = verifyTeacherToken(req.headers.authorization);
-    const examPackages = listExamPackages(true).map((pkg) =>
-      isTeacher ? pkg : { ...pkg, testCases: [] },
-    );
+    const examPackages = listExamPackages(true).map((pkg) => {
+      const cleanToken = typeof pkg.accessToken === 'string' ? pkg.accessToken.trim() : '';
+      if (isTeacher) {
+        return { ...pkg, accessToken: cleanToken, tokenRequired: cleanToken.length > 0 };
+      }
+      const { accessToken: _hiddenToken, ...safePkg } = pkg;
+      return {
+        ...safePkg,
+        testCases: [],
+        tokenRequired: cleanToken.length > 0,
+      };
+    });
     res.json({
       examSettings: getSanitizedExamSettings(isTeacher),
       learningModules: listLearningModules(),
@@ -799,7 +808,11 @@ export async function createApiApp(): Promise<express.Express> {
       return;
     }
     const requireTokenCheck = Boolean(req.body?.requireTokenCheck);
-    const configuredExamToken = (getExamSettings().examAccessToken ?? '').trim().toUpperCase();
+    const reqPaketId = typeof req.body?.paketId === 'string' ? req.body.paketId.trim() : '';
+    const targetPkg = reqPaketId ? findExamPackageById(reqPaketId) : undefined;
+    const pkgToken = (targetPkg?.accessToken ?? '').trim().toUpperCase();
+    const fallbackGlobalToken = (getExamSettings().examAccessToken ?? '').trim().toUpperCase();
+    const configuredExamToken = pkgToken || fallbackGlobalToken;
     if (requireTokenCheck && configuredExamToken && !verifyTeacherToken(req.headers.authorization)) {
       const providedToken =
         typeof req.body?.examToken === 'string' ? req.body.examToken.trim().toUpperCase() : '';
@@ -1733,6 +1746,10 @@ export async function createApiApp(): Promise<express.Express> {
       grade: grade.slice(0, 32),
       targetClasses: sanitizeStringArray(req.body?.targetClasses, 50, 60),
       targetStudents: sanitizeStringArray(req.body?.targetStudents, 500, 40),
+      accessToken:
+        typeof req.body?.accessToken === 'string'
+          ? req.body.accessToken.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16)
+          : '',
       durationMinutes,
       active: req.body?.active !== false,
       description: description.slice(0, 20000),
@@ -1801,6 +1818,10 @@ export async function createApiApp(): Promise<express.Express> {
         req.body?.targetStudents !== undefined
           ? sanitizeStringArray(req.body.targetStudents, 500, 40)
           : existing.targetStudents ?? [],
+      accessToken:
+        typeof req.body?.accessToken === 'string'
+          ? req.body.accessToken.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 16)
+          : existing.accessToken ?? '',
       durationMinutes:
         typeof req.body?.durationMinutes === 'number' && req.body.durationMinutes > 0
           ? Math.min(240, Math.round(req.body.durationMinutes))

@@ -743,7 +743,10 @@ export default function ExamSessionView({
     let serverSavedRemaining: number | null =
       typeof verifiedInfo?.sisaWaktuDetik === 'number' ? verifiedInfo.sisaWaktuDetik : null;
 
-    if (examSettings?.examTokenRequired && !examTokenInput.trim()) {
+    const requiresExamToken = Boolean(
+      selectedPaket.tokenRequired || examSettings?.examTokenRequired,
+    );
+    if (requiresExamToken && !examTokenInput.trim()) {
       setVerifyError('Masukkan kode Token Masuk Ujian dari pengawas/guru terlebih dahulu.');
       return;
     }
@@ -755,7 +758,8 @@ export default function ExamSessionView({
         cache: 'no-store',
         body: JSON.stringify({
           nis: finalNis,
-          requireTokenCheck: Boolean(examSettings?.examTokenRequired),
+          paketId: selectedPaket.id,
+          requireTokenCheck: requiresExamToken,
           examToken: examTokenInput.trim(),
         }),
       });
@@ -1546,7 +1550,7 @@ export default function ExamSessionView({
               </div>
             </div>
 
-            {examSettings?.examTokenRequired && (
+            {Boolean(selectedPaket?.tokenRequired || examSettings?.examTokenRequired) && (
               <div>
                 <label htmlFor="exam-access-token" className="block text-xs font-semibold text-slate-700">
                   Token Masuk Ujian (Dari Guru / Pengawas)

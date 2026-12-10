@@ -248,6 +248,7 @@ const DEFAULT_EXAM_DRAFT: Omit<ExamPackage, 'id'> = {
   grade: 'Kelas XI',
   targetClasses: [],
   targetStudents: [],
+  accessToken: '',
   durationMinutes: 45,
   active: true,
   description: '',
@@ -4024,6 +4025,70 @@ export default function AdminDashboard({
                       );
                     })()}
                   </div>
+                  {/* Token Akses Masuk Ujian (Per Paket Soal) */}
+                  <div className="mt-4 border-t border-indigo-200/80 pt-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-indigo-950">
+                          Token Masuk Ujian untuk Soal Ini (Opsional)
+                        </label>
+                        <p className="text-[11px] text-slate-600">
+                          Jika diisi, siswa wajib memasukkan kode token ini sebelum bisa masuk ke
+                          ujian ini. Setiap paket soal bisa memiliki token berbeda. Kosongkan jika
+                          tidak perlu token.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          examDraft.accessToken?.trim()
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {examDraft.accessToken?.trim() ? 'Token Aktif' : 'Tanpa Token'}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={examDraft.accessToken ?? ''}
+                        onChange={(e) =>
+                          setExamDraft({
+                            ...examDraft,
+                            accessToken: e.target.value
+                              .toUpperCase()
+                              .replace(/[^A-Z0-9-]/g, '')
+                              .slice(0, 16),
+                          })
+                        }
+                        placeholder="Kosongkan atau buat token, misal: K8M4P2"
+                        className="h-9 min-w-[200px] flex-1 rounded-lg border border-indigo-300 bg-white px-3 font-mono text-sm font-bold tracking-widest text-slate-900 uppercase"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                          let generated = '';
+                          for (let i = 0; i < 6; i++) {
+                            generated += chars[Math.floor(Math.random() * chars.length)];
+                          }
+                          setExamDraft({ ...examDraft, accessToken: generated });
+                        }}
+                        className="h-9 rounded-lg border border-indigo-300 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        Buat Token Acak
+                      </button>
+                      {examDraft.accessToken?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setExamDraft({ ...examDraft, accessToken: '' })}
+                          className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Nonaktifkan
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -4784,6 +4849,11 @@ export default function AdminDashboard({
                         {pkg.targetStudents && pkg.targetStudents.length > 0 && (
                           <span className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
                             Khusus {pkg.targetStudents.length} Siswa Tertentu
+                          </span>
+                        )}
+                        {pkg.accessToken && pkg.accessToken.trim() && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider text-amber-900">
+                            Token: {pkg.accessToken.trim()}
                           </span>
                         )}
                       </div>
@@ -6927,68 +6997,6 @@ export default function AdminDashboard({
                       <strong>Tampilkan Nilai &amp; Rubrik Langsung Setelah Ujian:</strong> Jika aktif, siswa langsung melihat nilai akhir, rubrik penilaian, kelebihan, dan hal yang perlu diperbaiki segera setelah mengumpulkan ujian. Jika nonaktif, jawaban tetap dikoreksi otomatis dan tersimpan di halaman admin, namun tidak ditampilkan kepada siswa.
                     </span>
                   </label>
-
-                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-indigo-950">
-                          Token Akses Masuk Ujian (PIN Sesi Opsional)
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-600">
-                          Jika diisi, siswa wajib memasukkan kode token ini sebelum bisa masuk ke ruang ujian (mencegah siswa ujian dari luar kelas). Kosongkan bila tidak memerlukan token.
-                        </p>
-                      </div>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          settings.examAccessToken?.trim()
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {settings.examAccessToken?.trim() ? 'Token Aktif' : 'Nonaktif'}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={settings.examAccessToken ?? ''}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            examAccessToken: e.target.value
-                              .toUpperCase()
-                              .replace(/[^A-Z0-9-]/g, '')
-                              .slice(0, 16),
-                          })
-                        }
-                        placeholder="Kosongkan atau buat token, misal: K8M4P2"
-                        className="h-9 min-w-[200px] flex-1 rounded-lg border border-indigo-300 bg-white px-3 font-mono text-sm font-bold tracking-widest text-slate-900 uppercase"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-                          let generated = '';
-                          for (let i = 0; i < 6; i++) {
-                            generated += chars[Math.floor(Math.random() * chars.length)];
-                          }
-                          setSettings({ ...settings, examAccessToken: generated });
-                        }}
-                        className="h-9 rounded-lg border border-indigo-300 bg-white px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
-                      >
-                        Buat Token Acak
-                      </button>
-                      {settings.examAccessToken?.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => setSettings({ ...settings, examAccessToken: '' })}
-                          className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Nonaktifkan
-                        </button>
-                      )}
-                    </div>
-                  </div>
                 </div>
               </div>
 
