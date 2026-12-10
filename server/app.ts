@@ -429,11 +429,20 @@ export async function createApiApp(): Promise<express.Express> {
       };
     });
 
-    // Pastikan seluruh siswa berstatus 'Sedang Ujian' atau 'Dihentikan (Pelanggaran)' tetap tampil
-    // di Monitor Ujian meskipun sinyal heartbeat sempat terputus / tertunda di HP/tablet.
+    // Pastikan seluruh siswa berstatus 'Sedang Ujian' atau 'Dihentikan (Pelanggaran)' pada paket ujian
+    // yang MASIH AKTIF tetap tampil di Monitor Ujian meskipun sinyal heartbeat sempat terputus/tertunda.
+    const activeExamPackages = listExamPackages(true);
+    const activePkgIds = new Set(activeExamPackages.map((pkg) => pkg.id));
+    const activePkgTitles = new Set(
+      activeExamPackages.map((pkg) => pkg.title.trim().toLowerCase()),
+    );
     const seenNis = new Set(mapped.map((item) => item.nis.toLowerCase()));
     for (const st of allStudents) {
       if (st.status !== 'Sedang Ujian' && st.status !== 'Dihentikan (Pelanggaran)') continue;
+      const pkgActive =
+        (st.paketUjianId && activePkgIds.has(st.paketUjianId)) ||
+        (st.paketUjian && activePkgTitles.has(st.paketUjian.trim().toLowerCase()));
+      if (!pkgActive) continue;
       const key = st.nis.toLowerCase();
       if (seenNis.has(key)) continue;
       seenNis.add(key);
