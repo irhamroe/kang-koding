@@ -258,8 +258,8 @@ export async function createApiApp(): Promise<express.Express> {
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeadersMiddleware);
-  app.use('/api/', createApiRateLimiter(600));
-  app.use('/api/compile/', createApiRateLimiter(120));
+  app.use('/api/', createApiRateLimiter(2000));
+  app.use('/api/compile/', createApiRateLimiter(300));
   app.use(express.json({ limit: '6mb' }));
 
   // In serverless environments (Vercel), sync latest DB state & flush writes before response ends
@@ -274,8 +274,8 @@ export async function createApiApp(): Promise<express.Express> {
         req.path !== '/api/sync/stream';
       if (needsStore) {
         // Request baca (GET) memakai cache hangat hingga 8 detik agar tidak mengunduh seluruh DB di setiap polling;
-        // Request tulis & verifikasi ujian tetap memuat data terbaru langsung dari Firebase.
-        const isReadOnlyGet = req.method === 'GET';
+        // Request tulis, verifikasi ujian, dan cek sesi tunggal tetap memuat data terbaru langsung dari Firebase.
+        const isReadOnlyGet = req.method === 'GET' && req.path !== '/api/auth/session-check';
         if (isReadOnlyGet) {
           await initStore(false, 8_000);
         } else {
