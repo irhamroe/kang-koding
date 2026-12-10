@@ -194,6 +194,7 @@ export default function ExamSessionView({
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [violations, setViolations] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [violationAlert, setViolationAlert] = useState<{
     count: number;
@@ -269,7 +270,7 @@ export default function ExamSessionView({
     syncExamStateToServer(false);
     const interval = window.setInterval(() => {
       syncExamStateToServer(false);
-    }, 25_000);
+    }, 15_000);
     const handlePageHide = () => syncExamStateToServer(true);
     const handleHiddenSync = () => {
       if (document.hidden) {
@@ -408,6 +409,7 @@ export default function ExamSessionView({
       armedRef.current = false;
       setShowSubmitConfirm(false);
       setViolationAlert(null);
+      setSubmitError(null);
       setIsSubmitting(true);
 
       const computedRemainingSeconds = options.timedOut
@@ -426,7 +428,7 @@ export default function ExamSessionView({
             ...(authTokenRef.current ? { Authorization: `Bearer ${authTokenRef.current}` } : {}),
           },
           cache: 'no-store',
-          keepalive: true,
+          ...(options.terminated ? { keepalive: true } : {}),
           body: JSON.stringify({
             nis: part.nis,
             nama: part.nama,
@@ -448,13 +450,23 @@ export default function ExamSessionView({
           }),
         });
 
-        const data = (await resp.json()) as {
+        const data = (await resp.json().catch(() => ({}))) as {
+          error?: string;
           showResultDirectly?: boolean;
           score?: number | null;
           passedCount?: number | null;
           totalTests?: number;
           aiGrade?: ExamAiGradeFeedback | null;
         };
+
+        if (!resp.ok && !options.terminated) {
+          armedRef.current = true;
+          setSubmitError(
+            data.error ||
+              'Gagal menyimpan jawaban ujian ke server. Jangan tutup halaman — tekan "Selesai & Kumpulkan" sekali lagi.',
+          );
+          return;
+        }
 
         const showResultDirectly =
           typeof data.showResultDirectly === 'boolean'
@@ -475,6 +487,13 @@ export default function ExamSessionView({
         setParticipant(null);
         triggerCrossTabSyncNotice();
       } catch {
+        if (!options.terminated) {
+          armedRef.current = true;
+          setSubmitError(
+            'Koneksi ke server terputus saat mengumpulkan jawaban. Kode Anda masih aman di layar — silakan tekan "Selesai & Kumpulkan" lagi.',
+          );
+          return;
+        }
         const showResultDirectly = examSettings?.showExamResultDirectly !== false;
         setFinishedReport({
           terminated: options.terminated,
@@ -1169,6 +1188,23 @@ export default function ExamSessionView({
           </div>
 
           {/* Exam Problem Description & Sample I/O */}
+          {submitError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900"
+            >
+              <span>{submitError}</span>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowSubmitConfirm(true)}
+                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+              >
+                Coba Kumpulkan Lagi
+              </button>
+            </div>
+          )}
+
           <div className="rounded-xl border border-slate-200 bg-white px-5 py-3.5">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="lg:col-span-8">

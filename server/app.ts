@@ -143,8 +143,12 @@ function requireStudentAuth(
     return;
   }
 
-  // Cek sesi tunggal (anti login ganda di 2 perangkat sekaligus & reset login / kick dari admin)
-  if (verified.sid) {
+  // Cek sesi tunggal (anti login ganda di 2 perangkat sekaligus & reset login / kick dari admin).
+  // Lewati pengecekan cache RAM pada endpoint lightweight (sync-state & learning/draft) yang tidak
+  // memuat seluruh DB di Vercel agar instance hangat tidak menolak progres siswa dengan cache lama.
+  const isLightweightSyncRoute =
+    req.path === '/api/exam/sync-state' || req.path === '/api/learning/draft';
+  if (verified.sid && !isLightweightSyncRoute) {
     const studentRecord = findStudentByNis(verified.nis);
     if (
       studentRecord?.activeSessionId &&
@@ -986,11 +990,12 @@ export async function createApiApp(): Promise<express.Express> {
       }
     }
 
-    // Koreksi otomatis oleh AI (dengan rubrik, kelebihan & perlu diperbaiki)
+    // Koreksi otomatis oleh AI (dengan batas waktu ketat 5 detik di Vercel agar fungsi serverless
+    // tidak pernah timeout 10 detik sebelum jawaban tersimpan ke Firebase & Hasil Ujian!)
     const examSettings = getExamSettings();
     let aiGrade = null;
     try {
-      aiGrade = await generateAiGrade({
+      const aiPromise = generateAiGrade({
         kategoriTugas: 'ujian',
         judul: paketUjian,
         bahasa: language,
@@ -1007,7 +1012,15 @@ export async function createApiApp(): Promise<express.Express> {
         kkm: examSettings.kkm,
         apiKeyOverride: examSettings.geminiApiKey,
       });
-      if (typeof aiGrade.score === 'number' && !Number.isNaN(aiGrade.score)) {
+      if (process.env.VERCEL) {
+        aiGrade = await Promise.race([
+          aiPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
+        ]);
+      } else {
+        aiGrade = await aiPromise;
+      }
+      if (aiGrade && typeof aiGrade.score === 'number' && !Number.isNaN(aiGrade.score)) {
         score = Math.max(0, Math.min(100, Math.round(aiGrade.score)));
       }
     } catch {
